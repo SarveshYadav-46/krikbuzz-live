@@ -3,6 +3,10 @@ import Match from "../models/Match.js";
 import Ball from "../models/Ball.js";
 import Prediction from "../models/Prediction.js";
 import eventBus, { EVENTS } from "../utils/eventBus.js";
+import {
+  formatTransactionError,
+  runWithTransactionRetry,
+} from "../utils/mongoTransaction.js";
 import { BALLS_PER_OVER, MAX_OVERS } from "./cricketEngine.js";
 import {
   BUCKETS,
@@ -15,8 +19,6 @@ import {
   rankLeaderboardRows,
 } from "./predictionScoring.js";
 
-const MAX_TX_RETRIES = 3;
-
 export class PredictionError extends Error {
   constructor(statusCode, code, message) {
     super(message);
@@ -24,21 +26,6 @@ export class PredictionError extends Error {
     this.statusCode = statusCode;
     this.code = code;
   }
-}
-
-function isTransientTransactionError(error) {
-  if (!error) return false;
-  if (error.code === 112) return true; // WriteConflict
-  if (
-    typeof error.hasErrorLabel === "function" &&
-    error.hasErrorLabel("TransientTransactionError")
-  ) {
-    return true;
-  }
-  return (
-    Array.isArray(error.errorLabels) &&
-    error.errorLabels.includes("TransientTransactionError")
-  );
 }
 
 /**
@@ -251,179 +238,175 @@ export async function submitPrediction({
     );
   }
 
-  let lastError = null;
+  try {
+    const { result: prediction } = await runWithTransactionRetry(
+      () => mongoose.startSession(),
+      async (session) => {
+        // Shared write-conflict guard: touching the Match document serializes
+        // this transaction against the simulator's ball commit transaction.
+        const match = await Match.findOneAndUpdate(
+          { matchId },
+          { $inc: { predictionRevision: 1 } },
+          { returnDocument: "after", session }
+        ).lean();
 
-  for (let attempt = 1; attempt <= MAX_TX_RETRIES; attempt += 1) {
-    const session = await mongoose.startSession();
-    try {
-      session.startTransaction();
+        if (!match) {
+          throw new PredictionError(404, "MATCH_NOT_FOUND", `Match '${matchId}' not found.`);
+        }
 
-      // Shared write-conflict guard: touching the Match document serializes
-      // this transaction against the simulator's ball commit transaction.
-      const match = await Match.findOneAndUpdate(
-        { matchId },
-        { $inc: { predictionRevision: 1 } },
-        { returnDocument: "after", session }
-      ).lean();
+        if (match.status === "completed") {
+          throw new PredictionError(409, "MATCH_COMPLETED", "Match is already completed.");
+        }
 
-      if (!match) {
-        throw new PredictionError(404, "MATCH_NOT_FOUND", `Match '${matchId}' not found.`);
-      }
+        // Reject stale predictions targeting a previous simulation cycle / innings
+        if (cycleNumber !== undefined && cycleNumber !== match.cycleNumber) {
+          throw new PredictionError(
+            409,
+            "STALE_CYCLE",
+            `Prediction targets cycle ${cycleNumber}, but the match is now on cycle ${match.cycleNumber}.`
+          );
+        }
 
-      if (match.status === "completed") {
-        throw new PredictionError(409, "MATCH_COMPLETED", "Match is already completed.");
-      }
+        if (inningsId !== undefined && inningsId !== match.inningsId) {
+          throw new PredictionError(
+            409,
+            "STALE_INNINGS",
+            `Prediction targets innings '${inningsId}', but the active innings is '${match.inningsId}'.`
+          );
+        }
 
-      // Reject stale predictions targeting a previous simulation cycle / innings
-      if (cycleNumber !== undefined && cycleNumber !== match.cycleNumber) {
-        throw new PredictionError(
-          409,
-          "STALE_CYCLE",
-          `Prediction targets cycle ${cycleNumber}, but the match is now on cycle ${match.cycleNumber}.`
-        );
-      }
+        if (match.innings !== innings) {
+          throw new PredictionError(
+            409,
+            "INNINGS_MISMATCH",
+            `Predictions are only accepted for the current innings (${match.innings}).`
+          );
+        }
 
-      if (inningsId !== undefined && inningsId !== match.inningsId) {
-        throw new PredictionError(
-          409,
-          "STALE_INNINGS",
-          `Prediction targets innings '${inningsId}', but the active innings is '${match.inningsId}'.`
-        );
-      }
+        const currentOver = getCurrentOverIndex(match.legalBalls);
+        const currentOverBalls = await Ball.find({
+          matchId,
+          inningsId: match.inningsId,
+          over: currentOver,
+        })
+          .select("seq isLegal extraType")
+          .session(session)
+          .lean();
 
-      if (match.innings !== innings) {
-        throw new PredictionError(
-          409,
-          "INNINGS_MISMATCH",
-          `Predictions are only accepted for the current innings (${match.innings}).`
-        );
-      }
+        const eligibility = resolvePredictionEligibility(match, currentOverBalls);
 
-      const currentOver = getCurrentOverIndex(match.legalBalls);
-      const currentOverBalls = await Ball.find({
-        matchId,
-        inningsId: match.inningsId,
-        over: currentOver,
-      })
-        .select("seq isLegal extraType")
-        .session(session)
-        .lean();
-
-      const eligibility = resolvePredictionEligibility(match, currentOverBalls);
-
-      if (eligibility.eligibleOver === null) {
-        throw new PredictionError(
-          409,
-          "OVER_LOCKED",
-          eligibility.lockReason || "No upcoming over is currently open for predictions."
-        );
-      }
-
-      if (over !== eligibility.eligibleOver) {
-        if (over < eligibility.eligibleOver) {
+        if (eligibility.eligibleOver === null) {
           throw new PredictionError(
             409,
             "OVER_LOCKED",
-            `Predictions for over ${over} (Over ${over + 1}) are locked. Upcoming open over is ${eligibility.eligibleOver} (Over ${eligibility.eligibleOver + 1}).`
+            eligibility.lockReason || "No upcoming over is currently open for predictions."
           );
         }
-        throw new PredictionError(
-          409,
-          "OVER_NOT_OPEN",
-          `Only the upcoming over (${eligibility.eligibleOver}, i.e., Over ${eligibility.eligibleOver + 1}) is open for predictions.`
+
+        if (over !== eligibility.eligibleOver) {
+          if (over < eligibility.eligibleOver) {
+            throw new PredictionError(
+              409,
+              "OVER_LOCKED",
+              `Predictions for over ${over} (Over ${over + 1}) are locked. Upcoming open over is ${eligibility.eligibleOver} (Over ${eligibility.eligibleOver + 1}).`
+            );
+          }
+          throw new PredictionError(
+            409,
+            "OVER_NOT_OPEN",
+            `Only the upcoming over (${eligibility.eligibleOver}, i.e., Over ${eligibility.eligibleOver + 1}) is open for predictions.`
+          );
+        }
+
+        // Defense-in-depth check: verify NO delivery (incl. wides and no-balls) exists for target `over`
+        const firstBallInTargetOver = await Ball.findOne({
+          matchId,
+          inningsId: match.inningsId,
+          over,
+        })
+          .select("seq isLegal extraType")
+          .session(session)
+          .lean();
+
+        if (firstBallInTargetOver) {
+          throw new PredictionError(
+            409,
+            "OVER_LOCKED",
+            `Predictions for over ${over} (Over ${over + 1}) are locked because a delivery has already been bowled.`
+          );
+        }
+
+        // Check for duplicate prediction before insert (unique index also enforces atomically)
+        const duplicate = await Prediction.findOne({
+          userId: user.userId,
+          matchId,
+          inningsId: match.inningsId,
+          over,
+        })
+          .select("_id")
+          .session(session)
+          .lean();
+
+        if (duplicate) {
+          throw new PredictionError(
+            409,
+            "DUPLICATE_PREDICTION",
+            `You have already submitted a prediction for innings ${innings}, over ${over}.`
+          );
+        }
+
+        const [saved] = await Prediction.create(
+          [
+            {
+              userId: user.userId,
+              userName: user.userName,
+              matchId,
+              inningsId: match.inningsId,
+              innings: match.innings,
+              over,
+              bucket,
+              actualRuns: null,
+              actualBucket: null,
+              points: 0,
+              status: "pending",
+              isTestRecord: Boolean(user.isTestAccount),
+              createdAt: new Date(),
+              scoredAt: null,
+            },
+          ],
+          { session }
         );
+
+        const created = saved.toObject();
+        delete created.__v;
+        return created;
+      },
+      {
+        shouldRetry: (error) =>
+          !(error instanceof PredictionError) && error?.code !== 11000,
+        onRetry: ({ stage, attempt, maxTxRetries, delayMs, error }) => {
+          console.warn(
+            `[PREDICTION] Transient submit tx error for match "${matchId}" (attempt ${attempt}/${maxTxRetries}, stage=${stage}); retrying in ${delayMs}ms: ${formatTransactionError(error)}`
+          );
+        },
       }
+    );
 
-      // Defense-in-depth check: verify NO delivery (incl. wides and no-balls) exists for target `over`
-      const firstBallInTargetOver = await Ball.findOne({
-        matchId,
-        inningsId: match.inningsId,
-        over,
-      })
-        .select("seq isLegal extraType")
-        .session(session)
-        .lean();
-
-      if (firstBallInTargetOver) {
-        throw new PredictionError(
-          409,
-          "OVER_LOCKED",
-          `Predictions for over ${over} (Over ${over + 1}) are locked because a delivery has already been bowled.`
-        );
-      }
-
-      // Check for duplicate prediction before insert (unique index also enforces atomically)
-      const duplicate = await Prediction.findOne({
-        userId: user.userId,
-        matchId,
-        inningsId: match.inningsId,
-        over,
-      })
-        .select("_id")
-        .session(session)
-        .lean();
-
-      if (duplicate) {
-        throw new PredictionError(
-          409,
-          "DUPLICATE_PREDICTION",
-          `You have already submitted a prediction for innings ${innings}, over ${over}.`
-        );
-      }
-
-      const [saved] = await Prediction.create(
-        [
-          {
-            userId: user.userId,
-            userName: user.userName,
-            matchId,
-            inningsId: match.inningsId,
-            innings: match.innings,
-            over,
-            bucket,
-            actualRuns: null,
-            actualBucket: null,
-            points: 0,
-            status: "pending",
-            isTestRecord: Boolean(user.isTestAccount),
-            createdAt: new Date(),
-            scoredAt: null,
-          },
-        ],
-        { session }
-      );
-
-      await session.commitTransaction();
-
-      const prediction = saved.toObject();
-      delete prediction.__v;
-
-      const window = await getPredictionWindow(matchId, user.userId);
-      return { prediction, window };
-    } catch (error) {
-      if (session.inTransaction()) {
-        await session.abortTransaction();
-      }
-      if (error instanceof PredictionError) {
-        throw error;
-      }
-      if (error?.code === 11000) {
-        throw new PredictionError(
-          409,
-          "DUPLICATE_PREDICTION",
-          `You have already submitted a prediction for innings ${innings}, over ${over}.`
-        );
-      }
-      lastError = error;
-      if (!isTransientTransactionError(error) || attempt === MAX_TX_RETRIES) {
-        throw error;
-      }
-    } finally {
-      await session.endSession();
+    const window = await getPredictionWindow(matchId, user.userId);
+    return { prediction, window };
+  } catch (error) {
+    if (error instanceof PredictionError) {
+      throw error;
     }
+    if (error?.code === 11000) {
+      throw new PredictionError(
+        409,
+        "DUPLICATE_PREDICTION",
+        `You have already submitted a prediction for innings ${innings}, over ${over}.`
+      );
+    }
+    throw error;
   }
-
-  throw lastError;
 }
 
 /**
@@ -492,14 +475,9 @@ export async function scoreCompletedOver({
   innings,
   over,
 }) {
-  let committed = null;
-  let lastError = null;
-
-  for (let attempt = 1; attempt <= MAX_TX_RETRIES; attempt += 1) {
-    const session = await mongoose.startSession();
-    try {
-      session.startTransaction();
-
+  const { result: committed } = await runWithTransactionRetry(
+    () => mongoose.startSession(),
+    async (session) => {
       const pendingPredictions = await Prediction.find({
         matchId,
         inningsId,
@@ -508,8 +486,7 @@ export async function scoreCompletedOver({
       }).session(session);
 
       if (pendingPredictions.length === 0) {
-        await session.commitTransaction();
-        return { scoredCount: 0, results: [] };
+        return null;
       }
 
       const overBalls = await Ball.find({
@@ -551,38 +528,31 @@ export async function scoreCompletedOver({
         }
       }
 
-      await session.commitTransaction();
+      if (results.length === 0) {
+        return null;
+      }
 
-      if (results.length > 0) {
-        committed = {
-          matchId,
-          inningsId,
-          innings,
-          over,
-          actualRuns,
-          actualBucket,
-          results,
-          scoredAt: scoredAt.toISOString(),
-        };
-      } else {
-        return { scoredCount: 0, results: [] };
-      }
-      break;
-    } catch (error) {
-      if (session.inTransaction()) {
-        await session.abortTransaction();
-      }
-      lastError = error;
-      if (!isTransientTransactionError(error) || attempt === MAX_TX_RETRIES) {
-        throw error;
-      }
-    } finally {
-      await session.endSession();
+      return {
+        matchId,
+        inningsId,
+        innings,
+        over,
+        actualRuns,
+        actualBucket,
+        results,
+        scoredAt: scoredAt.toISOString(),
+      };
+    },
+    {
+      onRetry: ({ stage, attempt, maxTxRetries, delayMs, error }) => {
+        console.warn(
+          `[PREDICTION] Transient scoring tx error for match "${matchId}" over ${over} (attempt ${attempt}/${maxTxRetries}, stage=${stage}); retrying in ${delayMs}ms: ${formatTransactionError(error)}`
+        );
+      },
     }
-  }
+  );
 
   if (!committed) {
-    if (lastError) throw lastError;
     return { scoredCount: 0, results: [] };
   }
 
