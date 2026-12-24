@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { MicIcon } from "./Icons";
 
 const SUGGESTED_QUESTIONS = [
-  "What is the current score?",
   "Who is the top scorer?",
   "What is the current run rate?",
-  "How many boundaries have been hit?",
-  "Show the most recent deliveries",
-  "What is the chase target and required run rate?",
+  "Summarize the current innings.",
+  "What happened in the previous over?",
+  "What is the current match situation?",
 ];
 
 function getSpeechRecognitionConstructor() {
@@ -21,12 +21,15 @@ export default function AskMatch({
   error = null,
   onAsk,
   onClearError,
+  variant = "card",
 }) {
   const [question, setQuestion] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
   const [voiceSupported] = useState(() => Boolean(getSpeechRecognitionConstructor()));
   const recognitionRef = useRef(null);
+
+  const isDrawer = variant === "drawer";
 
   useEffect(() => {
     return () => {
@@ -63,14 +66,11 @@ export default function AskMatch({
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => {
-        setListening(true);
-      };
+      recognition.onstart = () => setListening(true);
 
       recognition.onresult = (event) => {
         const transcript = event?.results?.[0]?.[0]?.transcript || "";
         if (transcript.trim()) {
-          // Populate input so the user can review/edit before submitting
           setQuestion(transcript.trim().slice(0, 250));
           if (error && onClearError) onClearError();
         }
@@ -95,7 +95,6 @@ export default function AskMatch({
       };
 
       recognitionRef.current = recognition;
-      // Permission is requested strictly inside this user-initiated click handler
       recognition.start();
     } catch {
       setVoiceError("Unable to start voice recognition on this device.");
@@ -120,42 +119,53 @@ export default function AskMatch({
   return (
     <section
       aria-label="Ask the Match AI Assistant"
-      className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg"
+      className={
+        isDrawer
+          ? "space-y-3.5"
+          : "kb-card-shadow overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface"
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-4">
-        <div>
-          <h2 className="text-base font-bold text-white">Ask the Match</h2>
-          <p className="text-xs text-slate-400">
-            Grounded answers computed strictly from MongoDB match data
-          </p>
+      {!isDrawer && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kb-border px-4 py-3">
+          <div>
+            <h2 className="text-sm font-bold text-kb-text">Ask the Match</h2>
+            <p className="text-[11px] text-kb-muted">
+              Grounded answers from live MongoDB match data
+            </p>
+          </div>
+          <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kb-ai-text">
+            AI Assistant
+          </span>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
-          AI Assistant
-        </span>
-      </div>
+      )}
 
-      <div className="space-y-4 p-5">
+      <div className={isDrawer ? "space-y-3.5" : "space-y-3.5 p-4"}>
         {/* Suggested question chips */}
-        <div className="flex flex-wrap gap-2">
-          {SUGGESTED_QUESTIONS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={loading}
-              onClick={() => {
-                setQuestion(q);
-                void submitQuestion(q);
-              }}
-              className="rounded-full border border-slate-700 bg-slate-950/70 px-3 py-1 text-xs text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:opacity-50"
-            >
-              {q}
-            </button>
-          ))}
+        <div>
+          <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-kb-muted">
+            Suggested Questions
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {SUGGESTED_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setQuestion(q);
+                  void submitQuestion(q);
+                }}
+                className="rounded-full border border-kb-border bg-kb-inset px-2.5 py-1 text-[11px] font-medium text-kb-text hover:border-kb-ai hover:text-kb-ai-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-kb-ai disabled:opacity-50"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Question form with optional browser Voice Input */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex flex-1 items-center gap-2">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
             <input
               type="text"
               value={question}
@@ -164,9 +174,9 @@ export default function AskMatch({
                 setQuestion(e.target.value);
                 if (error && onClearError) onClearError();
               }}
-              placeholder="Ask about score, top scorer, run rate, boundaries, target..."
+              placeholder="Ask about score, top scorer, run rate..."
               aria-label="Ask a question about the match"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="h-9 min-w-0 flex-1 rounded-[10px] border border-kb-border bg-kb-inset px-3 text-[13px] text-kb-text placeholder-kb-subtle focus:border-kb-ai focus:outline-none focus:ring-1 focus:ring-kb-ai"
             />
             <button
               type="button"
@@ -187,97 +197,71 @@ export default function AskMatch({
                   ? "Listening... click to stop"
                   : "Speak your question"
               }
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border focus-visible:outline focus-visible:outline-2 focus-visible:outline-kb-ai disabled:cursor-not-allowed disabled:opacity-40 ${
                 listening
-                  ? "animate-pulse border-rose-400 bg-rose-500/20 text-rose-300"
-                  : "border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300"
+                  ? "animate-pulse border-red-500 bg-[var(--kb-danger-soft)] text-kb-danger-text"
+                  : "border-kb-border bg-kb-inset text-kb-muted hover:border-kb-ai hover:text-kb-ai-text"
               }`}
             >
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"
-                />
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"
-                />
-              </svg>
+              <MicIcon className="h-4 w-4" />
             </button>
           </div>
           <button
             type="submit"
             disabled={loading || !question.trim()}
-            className="inline-flex h-10 items-center justify-center rounded-xl bg-emerald-500 px-5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+            className="inline-flex h-9 w-full items-center justify-center rounded-[10px] bg-kb-ai px-4 text-xs font-bold text-kb-ai-fg hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-kb-ai disabled:cursor-not-allowed disabled:bg-kb-surface-2 disabled:text-kb-subtle"
           >
-            {loading ? "Thinking..." : "Ask"}
+            {loading ? "Thinking..." : "Ask Assistant"}
           </button>
         </form>
 
-        {/* Voice hint / error */}
         {listening && (
-          <p className="text-xs font-medium text-emerald-300" role="status">
-            Listening... speak your question, then review and click Ask.
-          </p>
-        )}
-        {!voiceSupported && (
-          <p className="text-[11px] text-slate-400">
-            Voice input is unavailable in this browser; normal text input works as usual.
+          <p className="text-[11px] font-medium text-kb-accent-text" role="status">
+            Listening... speak your question, then click Ask Assistant.
           </p>
         )}
         {voiceError && (
           <div
             role="alert"
-            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-200"
+            className="rounded-lg border border-amber-500/30 bg-[var(--kb-warning-soft)] px-3 py-2 text-[11px] font-medium text-kb-warning-text"
           >
             {voiceError}
           </div>
         )}
 
-        {/* Error state */}
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-200"
+            className="rounded-lg border border-red-500/30 bg-[var(--kb-danger-soft)] px-3 py-2 text-xs font-medium text-kb-danger-text"
           >
             {error}
           </div>
         )}
 
-        {/* Loading state */}
         {loading && (
-          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs text-slate-300">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+          <div className="flex items-center gap-2 rounded-lg border border-kb-border bg-kb-inset px-3 py-2.5 text-xs text-kb-muted">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-kb-ai" />
             Checking live match statistics...
           </div>
         )}
 
-        {/* Active answer */}
         {!loading && answer && (
           <div
-            className={`animate-fade-in rounded-xl border p-4 ${
+            className={`animate-fade-in rounded-[10px] border p-3 ${
               answer.supported
-                ? "border-emerald-500/25 bg-emerald-500/10"
-                : "border-amber-500/25 bg-amber-500/10"
+                ? "border-emerald-600/30 bg-[var(--kb-accent-soft)]"
+                : "border-amber-500/30 bg-[var(--kb-warning-soft)]"
             }`}
           >
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px]">
               <span
-                className={`font-semibold uppercase tracking-wide ${
-                  answer.supported ? "text-emerald-300" : "text-amber-300"
+                className={`font-bold uppercase tracking-wide ${
+                  answer.supported ? "text-kb-accent-text" : "text-kb-warning-text"
                 }`}
               >
-                {answer.supported ? `Intent: ${answer.intent}` : "Unsupported Question"}
+                {answer.supported ? `Intent: ${answer.intent}` : "Unsupported"}
               </span>
-              <span className="rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+              <span className="rounded border border-kb-border bg-kb-surface px-1.5 py-0.5 font-semibold text-kb-muted">
                 {answer.classifier === "gemini"
                   ? "Gemini AI"
                   : answer.classifier === "groq"
@@ -289,26 +273,25 @@ export default function AskMatch({
                   : "Rule Fallback"}
               </span>
             </div>
-            <p className="text-sm font-medium leading-relaxed text-white">
+            <p className="text-[13px] font-medium leading-relaxed text-kb-text">
               {answer.answer}
             </p>
           </div>
         )}
 
-        {/* Compact recent Q&A history */}
         {history.length > 1 && (
-          <div className="border-t border-slate-800/80 pt-3">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="border-t border-kb-border pt-3">
+            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-kb-muted">
               Previous Questions
             </p>
-            <ul className="space-y-2">
-              {history.slice(1, 4).map((item) => (
+            <ul className="space-y-1.5">
+              {history.slice(1, 5).map((item) => (
                 <li
                   key={item.id}
-                  className="rounded-lg border border-slate-800/70 bg-slate-950/50 px-3 py-2 text-xs"
+                  className="rounded-lg border border-kb-border bg-kb-inset px-3 py-2 text-xs"
                 >
-                  <p className="font-medium text-slate-300">{item.question}</p>
-                  <p className="mt-0.5 text-slate-400">{item.answer}</p>
+                  <p className="font-semibold text-kb-text">{item.question}</p>
+                  <p className="mt-0.5 text-kb-muted">{item.answer}</p>
                 </li>
               ))}
             </ul>

@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 const BUCKET_OPTIONS = [
-  { value: "0-5", label: "0–5 Runs", hint: "Tight over / wicket" },
-  { value: "6-10", label: "6–10 Runs", hint: "Balanced over" },
-  { value: "11+", label: "11+ Runs", hint: "Big boundary over" },
+  { value: "0-5", label: "0–5 Runs", shortLabel: "0–5", hint: "Tight over / wicket" },
+  { value: "6-10", label: "6–10 Runs", shortLabel: "6–10", hint: "Balanced over" },
+  { value: "11+", label: "11+ Runs", shortLabel: "11+", hint: "Big boundary over" },
 ];
 
 function WindowStatusBadge({ windowData, userPrediction }) {
   if (userPrediction?.status === "scored") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/30 bg-[var(--kb-accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase text-kb-accent-text">
         Scored (+{userPrediction.points} pts)
       </span>
     );
@@ -18,23 +18,23 @@ function WindowStatusBadge({ windowData, userPrediction }) {
 
   if (userPrediction?.status === "pending") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">
-        Pending Result
+      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-[var(--kb-info-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase text-kb-info-text">
+        Pending
       </span>
     );
   }
 
   if (windowData?.status === "open") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/30 bg-[var(--kb-accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase text-kb-accent-text">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-kb-accent" />
         Open
       </span>
     );
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-[var(--kb-warning-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase text-kb-warning-text">
       Locked
     </span>
   );
@@ -51,6 +51,8 @@ export default function PredictionCard({
   submitFeedback,
   lastResult,
   onSubmit,
+  compact = false,
+  onOpenFull,
 }) {
   const [selectedBucket, setSelectedBucket] = useState("6-10");
 
@@ -78,104 +80,103 @@ export default function PredictionCard({
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
-        <div>
-          <h2 className="text-base font-bold text-white">
-            Over Run Prediction
+    <section
+      aria-label="Over Run Prediction"
+      className="kb-card-shadow overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface"
+    >
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-kb-border ${compact ? "px-3 py-2" : "px-4 py-3"}`}>
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-kb-text">
+            {compact ? "Quick Prediction" : "Over Run Prediction"}
           </h2>
-          <p className="text-xs text-slate-400">
-            Exact: <strong className="text-emerald-300">10 pts</strong> &bull;
-            Adjacent: <strong className="text-amber-300">3 pts</strong> &bull;
-            Miss: <strong className="text-slate-300">0 pts</strong>
+          <p className="text-[11px] text-kb-muted">
+            Exact: <strong className="text-kb-accent-text">10</strong> &bull;
+            Adjacent: <strong className="text-kb-warning-text">3</strong> &bull;
+            Miss: <strong className="text-kb-text">0 pts</strong>
           </p>
         </div>
-        {windowData && (
-          <WindowStatusBadge
-            windowData={windowData}
-            userPrediction={userPrediction}
-          />
-        )}
+        <div className="flex items-center gap-2">
+          {windowData && (
+            <WindowStatusBadge
+              windowData={windowData}
+              userPrediction={userPrediction}
+            />
+          )}
+          {compact && onOpenFull && (
+            <button
+              type="button"
+              onClick={onOpenFull}
+              className="text-[11px] font-semibold text-kb-accent-text hover:underline"
+            >
+              Details &rarr;
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="p-5">
+      <div className={compact ? "p-3" : "p-4"}>
         {loading && !windowData && (
-          <div className="py-8 text-center text-sm text-slate-400">
+          <div className="py-4 text-center text-xs text-kb-muted">
             Loading prediction window...
           </div>
         )}
 
         {!loading && error && !windowData && (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <div className="rounded-lg border border-red-500/30 bg-[var(--kb-danger-soft)] p-3 text-xs text-kb-danger-text">
             {error}
           </div>
         )}
 
         {windowData && (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className={compact ? "space-y-2.5" : "space-y-3.5"}>
             {/* Over info bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
-              <div className="space-y-1">
-                <div>
-                  <span className="font-semibold text-white">
-                    {windowData.isUpcomingOver
-                      ? `Predict Upcoming: Over ${windowData.displayOver}`
-                      : windowData.status === "open"
-                      ? `Predict Over ${windowData.displayOver}`
-                      : `Over ${windowData.displayOver} (Locked)`}
-                  </span>{" "}
-                  <span className="text-slate-400">
-                    (Innings {windowData.innings}, API index{" "}
-                    <code>over: {windowData.over}</code>,{" "}
-                    <code>{windowData.inningsId}</code>)
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kb-border bg-kb-inset px-3 py-2 text-[11px]">
+              <div className="min-w-0">
+                <span className="font-bold text-kb-text">
+                  {windowData.isUpcomingOver
+                    ? `Over ${windowData.displayOver} (Upcoming)`
+                    : windowData.status === "open"
+                    ? `Over ${windowData.displayOver}`
+                    : `Over ${windowData.displayOver} (Locked)`}
+                </span>
+                {!compact && (
+                  <span className="ml-1.5 text-kb-muted">
+                    Inn {windowData.innings} &bull; idx <code>{windowData.over}</code>
                   </span>
-                </div>
-                {windowData.isUpcomingOver && (
-                  <p className="text-[11px] text-slate-400">
-                    Over {windowData.displayCurrentOver} is currently in play
-                    (locked). You can predict Over {windowData.displayOver} until
-                    its 1st delivery.
-                  </p>
                 )}
               </div>
-              {currentUser && (
-                <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                  Playing as {currentUser.userName}
+              {currentUser && !compact && (
+                <span className="rounded bg-kb-surface-2 px-2 py-0.5 text-[10px] font-semibold text-kb-muted">
+                  {currentUser.userName}
                 </span>
               )}
             </div>
 
-            {/* Active over pending prediction badge when user already predicted current over */}
-            {windowData.activeOverPrediction && (
-              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-200">
-                Active pick for <strong>Over {windowData.displayCurrentOver}</strong>{" "}
-                (in play):{" "}
+            {!compact && windowData.activeOverPrediction && (
+              <div className="rounded-lg border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-3 py-2 text-xs text-kb-ai-text">
+                Active pick for <strong>Over {windowData.displayCurrentOver}</strong>:{" "}
                 <strong>{windowData.activeOverPrediction.bucket}</strong> (
-                <strong>{windowData.activeOverPrediction.status}</strong>).
+                <strong>{windowData.activeOverPrediction.status}</strong>)
               </div>
             )}
 
-            {/* Last scored result toast */}
             {lastResult && (
               <div
-                className={`rounded-xl border px-4 py-3 text-xs font-medium ${
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
                   lastResult.points === 10
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                    ? "border-emerald-600/30 bg-[var(--kb-accent-soft)] text-kb-accent-text"
                     : lastResult.points === 3
-                    ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-                    : "border-slate-700 bg-slate-800/60 text-slate-300"
+                    ? "border-amber-500/30 bg-[var(--kb-warning-soft)] text-kb-warning-text"
+                    : "border-kb-border bg-kb-inset text-kb-muted"
                 }`}
               >
-                Over {lastResult.displayOver} finished with{" "}
-                <strong>{lastResult.actualRuns} runs</strong> (
-                <strong>{lastResult.actualBucket}</strong>). Your pick:{" "}
-                <strong>{lastResult.bucket}</strong> &rarr;{" "}
-                <strong>+{lastResult.points} points</strong>!
+                Over {lastResult.displayOver}: <strong>{lastResult.actualRuns} runs</strong> ({lastResult.actualBucket}) &rarr;{" "}
+                <strong>+{lastResult.points} pts</strong>
               </div>
             )}
 
             {/* Bucket selector */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2">
               {BUCKET_OPTIONS.map((option) => {
                 const isSelected = selectedBucket === option.value;
                 const isUserPick = userPrediction?.bucket === option.value;
@@ -185,106 +186,105 @@ export default function PredictionCard({
                     type="button"
                     disabled={!isOpen || submitting}
                     onClick={() => setSelectedBucket(option.value)}
-                    className={`rounded-xl border p-4 text-left transition ${
+                    className={`rounded-[10px] border text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-kb-accent ${
+                      compact ? "px-2.5 py-2 text-center" : "p-3"
+                    } ${
                       isUserPick
-                        ? "border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/50"
+                        ? "border-sky-500 bg-[var(--kb-info-soft)] ring-1 ring-sky-500/40"
                         : isSelected && isOpen
-                        ? "border-emerald-400 bg-emerald-500/15 ring-1 ring-emerald-400/50"
-                        : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                        ? "border-kb-accent bg-[var(--kb-accent-soft)] ring-1 ring-kb-accent/40"
+                        : "border-kb-border bg-kb-inset hover:border-kb-accent/60"
                     } ${!isOpen ? "cursor-not-allowed opacity-75" : ""}`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-base font-extrabold text-white">
-                        {option.label}
+                    <div className={`flex items-center gap-1 ${compact ? "justify-center" : "justify-between"}`}>
+                      <span className="text-xs font-extrabold text-kb-text sm:text-sm">
+                        {compact ? option.shortLabel : option.label}
                       </span>
-                      {isUserPick && (
-                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-300">
+                      {isUserPick && !compact && (
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-kb-info-text">
                           Picked
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-slate-400">{option.hint}</p>
+                    {!compact && (
+                      <p className="mt-0.5 text-[11px] text-kb-muted">{option.hint}</p>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            {/* Lock reason / pending status */}
-            {userPrediction && (
-              <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
-                Your prediction (<strong>{userPrediction.bucket}</strong>) for
-                Over {windowData.displayOver} is{" "}
-                <strong>{userPrediction.status}</strong>. Points calculate
-                automatically once the over completes.
+            {!compact && userPrediction && (
+              <div className="rounded-lg border border-sky-500/30 bg-[var(--kb-info-soft)] px-3 py-2 text-xs text-kb-info-text">
+                Pick <strong>{userPrediction.bucket}</strong> for Over{" "}
+                {windowData.displayOver} is <strong>{userPrediction.status}</strong>.
               </div>
             )}
 
-            {!userPrediction && windowData.status === "locked" && (
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-                {windowData.lockReason ||
-                  "Predictions are locked for this over."}{" "}
-                Next window opens automatically when Over{" "}
-                {windowData.displayOver + 1} begins.
+            {!compact && !userPrediction && windowData.status === "locked" && (
+              <div className="rounded-lg border border-amber-500/30 bg-[var(--kb-warning-soft)] px-3 py-2 text-xs text-kb-warning-text">
+                {windowData.lockReason || "Predictions are locked for this over."}{" "}
+                Next opens when Over {windowData.displayOver + 1} begins.
               </div>
             )}
 
-            {/* Submit feedback */}
             {submitFeedback && (
               <div
-                className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
                   submitFeedback.type === "success"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                    ? "border-emerald-600/30 bg-[var(--kb-accent-soft)] text-kb-accent-text"
+                    : "border-red-500/30 bg-[var(--kb-danger-soft)] text-kb-danger-text"
                 }`}
               >
                 {submitFeedback.message}
               </div>
             )}
 
-            {/* Guest / Admin notice */}
             {!isAuthenticated && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs text-indigo-200">
-                <span>Sign in with a fan account to submit predictions.</span>
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-3 py-2 text-[11px] text-kb-ai-text">
+                <span>Sign in as a fan to predict overs.</span>
+                <div className="flex items-center gap-1.5">
                   <Link
                     to="/login"
                     state={{ from: "/live" }}
-                    className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950 transition hover:bg-emerald-400"
+                    className="rounded-md bg-kb-accent px-2.5 py-1 text-[11px] font-bold text-kb-accent-fg hover:bg-kb-accent-hover"
                   >
                     Sign In
                   </Link>
-                  <Link
-                    to="/register"
-                    state={{ from: "/live" }}
-                    className="rounded-lg border border-indigo-400/40 px-3 py-1 font-semibold text-indigo-100 hover:bg-indigo-500/20"
-                  >
-                    Register
-                  </Link>
+                  {!compact && (
+                    <Link
+                      to="/register"
+                      state={{ from: "/live" }}
+                      className="rounded-md border border-indigo-500/40 px-2.5 py-1 text-[11px] font-semibold text-kb-ai-text hover:bg-indigo-500/10"
+                    >
+                      Register
+                    </Link>
+                  )}
                 </div>
               </div>
             )}
 
             {isAuthenticated && isAdmin && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-                Admin accounts cannot submit fan predictions. Use the{" "}
+              <div className="rounded-lg border border-amber-500/30 bg-[var(--kb-warning-soft)] px-3 py-2 text-[11px] text-kb-warning-text">
+                Admins cannot submit fan predictions.{" "}
                 <Link to="/admin" className="font-semibold underline">
-                  Admin Dashboard
-                </Link>{" "}
-                to manage the simulator.
+                  Admin Console
+                </Link>
               </div>
             )}
 
-            {/* Submit button */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] text-slate-400">
-                Open throughout the current over &bull; Locks on the 1st
-                delivery of Over {windowData.displayOver} (incl. wides &amp;
-                no-balls).
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {!compact && (
+                <p className="text-[11px] text-kb-muted">
+                  Locks on the 1st delivery of Over {windowData.displayOver} (incl. extras).
+                </p>
+              )}
               <button
                 type="submit"
                 disabled={!isOpen || submitting}
-                className="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                className={`inline-flex items-center justify-center rounded-[10px] bg-kb-accent px-4 text-xs font-bold text-kb-accent-fg hover:bg-kb-accent-hover disabled:cursor-not-allowed disabled:bg-kb-surface-2 disabled:text-kb-subtle ${
+                  compact ? "h-8 w-full" : "h-9 ml-auto"
+                }`}
               >
                 {submitting
                   ? "Submitting..."
@@ -293,7 +293,7 @@ export default function PredictionCard({
                   : isAdmin
                   ? "Fans Only"
                   : userPrediction
-                  ? "Prediction Submitted"
+                  ? `Locked: ${userPrediction.bucket}`
                   : windowData.status === "locked"
                   ? "Window Locked"
                   : "Submit Prediction"}

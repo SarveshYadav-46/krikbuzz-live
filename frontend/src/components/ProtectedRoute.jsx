@@ -11,8 +11,8 @@ export default function ProtectedRoute({ children, requireAdmin = false }) {
         id="main-content"
         className="mx-auto flex w-full max-w-4xl flex-1 items-center justify-center px-4 py-20"
       >
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-6 py-4 text-sm text-slate-300">
-          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+        <div className="kb-card-shadow flex items-center gap-3 rounded-[12px] border border-kb-border bg-kb-surface px-5 py-3.5 text-sm text-kb-muted">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-kb-accent" />
           Verifying session...
         </div>
       </main>
@@ -29,24 +29,24 @@ export default function ProtectedRoute({ children, requireAdmin = false }) {
         id="main-content"
         className="mx-auto w-full max-w-2xl flex-1 px-4 py-16 sm:px-6"
       >
-        <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-8 text-center">
-          <h1 className="text-xl font-bold text-rose-200">
+        <div className="rounded-[12px] border border-red-500/35 bg-[var(--kb-danger-soft)] p-8 text-center">
+          <h1 className="text-lg font-bold text-kb-danger-text">
             Admin Access Required
           </h1>
-          <p className="mt-2 text-sm text-rose-100/80">
+          <p className="mt-2 text-sm text-kb-muted">
             Your account does not have administrator permissions to view this
             dashboard or control the match simulator.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
               to="/live"
-              className="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
+              className="rounded-lg bg-kb-accent px-4 py-2 text-sm font-bold text-kb-accent-fg hover:bg-kb-accent-hover"
             >
               Open Live Match Centre
             </Link>
             <Link
               to="/"
-              className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:text-white"
+              className="rounded-lg border border-kb-border bg-kb-surface px-4 py-2 text-sm font-semibold text-kb-text hover:border-kb-accent"
             >
               Back to Home
             </Link>

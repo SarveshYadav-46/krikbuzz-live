@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#020617" />
+    <meta name="theme-color" content="#060B16" />
     <meta
       name="description"
       content="Krikbuzz Live — real-time simulated cricket scoreboard, AI commentary, over predictions, live leaderboard, and fan chat."
@@ -12,8 +12,40 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Krikbuzz Live — Real-Time AI Cricket Platform</title>
+    <script>
+      (function () {
+        try {
+          var key = "krikbuzz-theme";
+          var stored = window.localStorage.getItem(key);
+          var theme = "dark";
+          if (stored === "light" || stored === "dark") {
+            theme = stored;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+          var root = document.documentElement;
+          root.classList.toggle("dark", theme === "dark");
+          root.setAttribute("data-theme", theme);
+          root.style.colorScheme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute(
+              "content",
+              theme === "dark" ? "#060B16" : "#F1F5F9"
+            );
+          }
+        } catch (e) {
+          document.documentElement.classList.add("dark");
+          document.documentElement.setAttribute("data-theme", "dark");
+          document.documentElement.style.colorScheme = "dark";
+        }
+      })();
+    </script>
   </head>
-  <body class="overflow-x-hidden bg-slate-950 text-slate-100 antialiased">
+  <body class="overflow-x-hidden antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

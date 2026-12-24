@@ -21,12 +21,17 @@ export default function FanChat({
   onLoadOlder,
   onClearFeedback,
   onRetry,
+  variant = "card",
+  hideHeader = false,
+  draft,
+  onDraftChange,
 }) {
   const scrollContainerRef = useRef(null);
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(0);
   const [hasUnseenBelow, setHasUnseenBelow] = useState(false);
 
+  const isSidebar = variant === "sidebar";
   const isOffline =
     connectionStatus === "disconnected" || connectionStatus === "reconnecting";
 
@@ -56,7 +61,7 @@ export default function FanChat({
 
     if (messages.length === 0) return;
 
-    // Initial load -> jump cleanly to bottom
+    // Initial load or panel re-open -> jump cleanly to bottom
     if (prevCount === 0) {
       scrollToBottom("auto");
       return;
@@ -67,7 +72,6 @@ export default function FanChat({
       const isOwnLatest =
         currentUser?.userId && latest?.userId === currentUser.userId;
 
-      // Scroll automatically only if user is already at bottom OR just sent their own message
       if (isNearBottomRef.current || isOwnLatest) {
         scrollToBottom("smooth");
       } else {
@@ -77,53 +81,62 @@ export default function FanChat({
   }, [currentUser?.userId, messages]);
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-4">
-        <div>
-          <h2 className="text-base font-bold text-white">Live Fan Chat</h2>
-          <p className="text-xs text-slate-400">
-            5 messages / 10s &bull; AI contextual moderation active
-          </p>
-        </div>
+    <section
+      className={
+        isSidebar
+          ? "flex min-h-0 flex-1 flex-col bg-kb-surface"
+          : "kb-card-shadow flex flex-col overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface"
+      }
+    >
+      {/* Header (omitted when ChatSidebar renders its own header with close button) */}
+      {!hideHeader && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-kb-border px-4 py-3">
+          <div>
+            <h2 className="text-sm font-bold text-kb-text">Live Fan Chat</h2>
+            <p className="text-[11px] text-kb-muted">
+              5 messages / 10s &bull; AI contextual moderation active
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2">
-          {currentUser && (
-            <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-              {currentUser.userName}
-            </span>
-          )}
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
-              isOffline
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-            }`}
-          >
+          <div className="flex items-center gap-2">
+            {currentUser && (
+              <span className="rounded-md bg-kb-surface-2 px-2 py-0.5 text-[11px] font-medium text-kb-text">
+                {currentUser.userName}
+              </span>
+            )}
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isOffline ? "bg-amber-400" : "bg-emerald-400"
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                isOffline
+                  ? "border-amber-500/35 bg-[var(--kb-warning-soft)] text-kb-warning-text"
+                  : "border-emerald-600/25 bg-[var(--kb-accent-soft)] text-kb-accent-text"
               }`}
-            />
-            {isOffline ? "Offline" : "Live"}
-          </span>
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isOffline ? "bg-kb-warning" : "bg-kb-accent"
+                }`}
+              />
+              {isOffline ? "Offline" : "Live"}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Offline warning */}
       {isOffline && (
-        <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-          Chat connection lost. Recent messages will sync automatically when
-          reconnected.
+        <div className="shrink-0 border-b border-amber-500/25 bg-[var(--kb-warning-soft)] px-3 py-1.5 text-[11px] font-medium text-kb-warning-text">
+          Chat connection paused. Messages sync automatically on reconnect.
         </div>
       )}
 
       {/* Messages area */}
-      <div className="relative">
+      <div className={`relative flex min-h-0 flex-col ${isSidebar ? "flex-1" : ""}`}>
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="h-[360px] space-y-3 overflow-y-auto px-4 py-4 sm:px-5"
+          className={`space-y-2.5 overflow-y-auto px-3 py-3 ${
+            isSidebar ? "min-h-0 flex-1" : "h-[360px]"
+          }`}
         >
           {hasMore && (
             <div className="text-center">
@@ -131,7 +144,7 @@ export default function FanChat({
                 type="button"
                 disabled={loadingOlder}
                 onClick={onLoadOlder}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white disabled:opacity-50"
+                className="rounded-lg border border-kb-border bg-kb-inset px-3 py-1 text-[11px] font-semibold text-kb-muted hover:border-kb-accent hover:text-kb-text disabled:opacity-50"
               >
                 {loadingOlder ? "Loading..." : "Load older messages"}
               </button>
@@ -139,19 +152,19 @@ export default function FanChat({
           )}
 
           {loading && messages.length === 0 && (
-            <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            <div className="flex h-full items-center justify-center text-xs text-kb-muted">
               Loading fan chat...
             </div>
           )}
 
           {!loading && error && messages.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-              <p className="text-sm text-rose-300">{error}</p>
+              <p className="text-xs text-kb-danger-text">{error}</p>
               {onRetry && (
                 <button
                   type="button"
                   onClick={() => onRetry({ silent: false })}
-                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                  className="rounded-lg border border-kb-border bg-kb-inset px-3 py-1.5 text-xs font-semibold text-kb-text hover:border-kb-accent"
                 >
                   Retry
                 </button>
@@ -160,7 +173,7 @@ export default function FanChat({
           )}
 
           {!loading && !error && messages.length === 0 && (
-            <div className="flex h-full items-center justify-center text-center text-sm text-slate-400">
+            <div className="flex h-full items-center justify-center px-4 text-center text-xs text-kb-muted">
               No messages yet. Be the first to cheer the match!
             </div>
           )}
@@ -178,14 +191,14 @@ export default function FanChat({
           <button
             type="button"
             onClick={() => scrollToBottom("smooth")}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-emerald-500/40 bg-slate-900/95 px-3.5 py-1 text-xs font-semibold text-emerald-300 shadow-lg transition hover:bg-slate-800"
+            className="kb-drawer-shadow absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-full border border-kb-accent/40 bg-kb-surface px-3 py-1 text-[11px] font-bold text-kb-accent-text hover:bg-kb-surface-2"
           >
             New messages &darr;
           </button>
         )}
       </div>
 
-      {/* Input area */}
+      {/* Fixed bottom input area */}
       {isAuthenticated ? (
         <ChatInput
           sending={sending}
@@ -194,22 +207,27 @@ export default function FanChat({
           sendFeedback={sendFeedback}
           onSend={onSend}
           onClearFeedback={onClearFeedback}
+          compact={isSidebar}
+          value={draft}
+          onValueChange={onDraftChange}
         />
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-950/70 px-5 py-4 text-xs text-slate-300">
-          <span>Sign in to send messages in the live fan chat.</span>
-          <div className="flex items-center gap-2">
+        <div className="shrink-0 border-t border-kb-border bg-kb-inset px-3 py-2.5 text-xs text-kb-muted">
+          <p className="mb-2 text-[11px]">
+            Sign in to join the live fan chat.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
             <Link
               to="/login"
               state={{ from: "/live" }}
-              className="rounded-lg bg-emerald-500 px-3.5 py-1.5 font-bold text-slate-950 transition hover:bg-emerald-400"
+              className="inline-flex h-8 items-center justify-center rounded-lg bg-kb-accent px-3 text-xs font-bold text-kb-accent-fg hover:bg-kb-accent-hover"
             >
               Sign In
             </Link>
             <Link
               to="/register"
               state={{ from: "/live" }}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 font-semibold text-slate-200 hover:border-slate-500"
+              className="inline-flex h-8 items-center justify-center rounded-lg border border-kb-border bg-kb-surface px-3 text-xs font-semibold text-kb-text hover:border-kb-accent"
             >
               Register
             </Link>

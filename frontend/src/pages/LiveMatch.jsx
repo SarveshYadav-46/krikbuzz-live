@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useMatch } from "../hooks/useMatch";
@@ -7,73 +7,100 @@ import { usePredictions } from "../hooks/usePredictions";
 import { useChat } from "../hooks/useChat";
 import { useAskMatch } from "../hooks/useAskMatch";
 import { useWicketAlerts } from "../hooks/useWicketAlerts";
-import Scoreboard from "../components/Scoreboard";
+import DashboardLayout from "../components/dashboard/DashboardLayout";
+import DashboardNavbar from "../components/dashboard/DashboardNavbar";
+import DashboardSidebar from "../components/dashboard/DashboardSidebar";
+import CompactScoreboard from "../components/dashboard/CompactScoreboard";
+import CurrentBatters from "../components/dashboard/CurrentBatters";
+import CommentaryPanel from "../components/dashboard/CommentaryPanel";
+import ChatSidebar from "../components/dashboard/ChatSidebar";
+import AIAssistantDrawer from "../components/dashboard/AIAssistantDrawer";
+import MobileNavigation from "../components/dashboard/MobileNavigation";
 import BattingTable from "../components/BattingTable";
-import BallHistory from "../components/BallHistory";
 import PredictionCard from "../components/PredictionCard";
 import Leaderboard from "../components/Leaderboard";
 import PredictionHistory from "../components/PredictionHistory";
-import FanChat from "../components/FanChat";
-import AskMatch from "../components/AskMatch";
 import InningsSummaryCard from "../components/InningsSummaryCard";
+import { CloseIcon } from "../components/Icons";
 
-const MOBILE_TABS = [
-  { id: "scorecard", label: "Scorecard" },
-  { id: "predictions", label: "Predict" },
-  { id: "chat", label: "Fan Chat" },
-  { id: "ask", label: "Ask AI" },
-];
+const SIDEBAR_STORAGE_KEY = "krikbuzz-sidebar-collapsed";
 
-function ConnectionBadge({ status, reconnectAttempt, isOfflineMode }) {
-  if (isOfflineMode) {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
-        <span className="h-2 w-2 rounded-full bg-amber-400" />
-        Offline (Cached)
-      </span>
-    );
+function getInitialSidebarCollapsed() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
   }
+}
 
-  if (status === "connected") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
-        <span className="h-2 w-2 rounded-full bg-emerald-400" />
-        Connected
-      </span>
-    );
-  }
-
-  if (status === "reconnecting" || status === "connecting") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
-        {status === "reconnecting"
-          ? `Reconnecting${reconnectAttempt > 0 ? ` (#${reconnectAttempt})` : ""}...`
-          : "Connecting..."}
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300">
-      <span className="h-2 w-2 rounded-full bg-rose-400" />
-      Disconnected
-    </span>
-  );
+function getInitialChatOpen() {
+  if (typeof window === "undefined") return true;
+  return window.innerWidth >= 1200;
 }
 
 export default function LiveMatch() {
   const { id } = useParams();
   const matchId = id || "demo";
-  const [activeTab, setActiveTab] = useState("scorecard");
+
+  const [activeSection, setActiveSection] = useState("live");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(getInitialSidebarCollapsed);
+  const [chatOpen, setChatOpen] = useState(getInitialChatOpen);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState("");
+  const [unreadCount, setUnreadCount] = useState(0);
   const [inningsSummaries, setInningsSummaries] = useState([]);
-  const tabRefs = useRef({});
+
+  const chatOpenRef = useRef(chatOpen);
+  const lastSeenMsgCountRef = useRef(0);
+  const chatInitializedRef = useRef(false);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) {
+      setUnreadCount(0);
+    }
+  }, [chatOpen]);
 
   const { user, isAuthenticated, isAdmin } = useAuth();
   const predictions = usePredictions(matchId, user);
   const chat = useChat(matchId, user);
   const askMatch = useAskMatch(matchId);
   const wicketAlerts = useWicketAlerts();
+
+  // Track unread chat messages arriving while chat panel is closed
+  useEffect(() => {
+    if (chat.loading) return;
+    if (!chatInitializedRef.current) {
+      chatInitializedRef.current = true;
+      lastSeenMsgCountRef.current = chat.messages.length;
+      return;
+    }
+    const diff = chat.messages.length - lastSeenMsgCountRef.current;
+    lastSeenMsgCountRef.current = chat.messages.length;
+    if (diff > 0 && !chatOpenRef.current) {
+      setUnreadCount((prev) => prev + diff);
+    }
+  }, [chat.loading, chat.messages.length]);
+
+  // Reset unread tracking when switching matches
+  useEffect(() => {
+    chatInitializedRef.current = false;
+    lastSeenMsgCountRef.current = 0;
+    setUnreadCount(0);
+  }, [matchId]);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const fetchInningsSummaries = useCallback(() => {
     api
@@ -158,107 +185,41 @@ export default function LiveMatch() {
       connectionStatus === "disconnected" ||
       connectionStatus === "reconnecting");
 
-  return (
-    <main
-      id="main-content"
-      className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8"
-    >
-      {/* In-app wicket alert toast (distinct from background Web Push) */}
-      {wicketAlerts.alert && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="animate-fade-in fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-rose-500/40 bg-slate-900/95 px-4 py-3 shadow-2xl shadow-rose-950/50 backdrop-blur"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white">
-            W
-          </span>
-          <div className="min-w-0 flex-1 text-xs">
-            <p className="font-bold text-rose-300">
-              In-App Alert: Wicket! ({wicketAlerts.alert.over})
-            </p>
-            <p className="truncate text-slate-200">
-              {wicketAlerts.alert.batter} out &bull; {wicketAlerts.alert.score}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={wicketAlerts.dismiss}
-            aria-label="Dismiss wicket alert"
-            className="rounded px-1 text-slate-400 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
-          >
-            &times;
-          </button>
-        </div>
-      )}
+  const chatProps = {
+    messages: chat.messages,
+    currentUser: chat.currentUser,
+    isAuthenticated,
+    loading: chat.loading,
+    loadingOlder: chat.loadingOlder,
+    sending: chat.sending,
+    error: chat.error,
+    sendFeedback: chat.sendFeedback,
+    hasMore: chat.hasMore,
+    cooldownSeconds: chat.cooldownSeconds,
+    connectionStatus,
+    onSend: chat.sendMessage,
+    onLoadOlder: chat.loadOlder,
+    onClearFeedback: chat.clearFeedback,
+    onRetry: chat.refresh,
+    draft: chatDraft,
+    onDraftChange: setChatDraft,
+  };
 
-      {/* Page header */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link
-            to="/"
-            className="text-xs font-semibold uppercase tracking-wider text-emerald-400 transition hover:text-emerald-300"
-          >
-            &larr; Back to Home
-          </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-extrabold text-white">
-              Live Match Centre
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
-              Simulated Demo Match
-            </span>
-          </div>
-        </div>
+  const askProps = {
+    answer: askMatch.answer,
+    history: askMatch.history,
+    loading: askMatch.loading,
+    error: askMatch.error,
+    onAsk: askMatch.ask,
+    onClearError: askMatch.clearError,
+  };
 
-        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-400">
-          <button
-            type="button"
-            onClick={wicketAlerts.toggle}
-            aria-pressed={wicketAlerts.enabled}
-            title="Toggle optional in-app wicket alerts (foreground only — not background Web Push)"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-              wicketAlerts.enabled
-                ? "border-rose-500/40 bg-rose-500/15 text-rose-200"
-                : "border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                wicketAlerts.enabled ? "bg-rose-400" : "bg-slate-600"
-              }`}
-            />
-            In-App Wicket Alerts: {wicketAlerts.enabled ? "On" : "Off"}
-          </button>
-
-          <ConnectionBadge
-            status={connectionStatus}
-            reconnectAttempt={reconnectAttempt}
-            isOfflineMode={isOfflineMode}
-          />
-
-          {lastUpdated && (
-            <span className="hidden sm:inline">
-              {isOfflineMode ? "Saved:" : "Updated:"}{" "}
-              {lastUpdated.toLocaleTimeString()}
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
-          >
-            {connectionStatus === "connected" ? "Reconnect" : "Retry"}
-          </button>
-        </div>
-      </div>
-
-      {/* Loading State */}
-      {loading && !match && (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/60 px-6 py-20 text-center">
+  const renderSectionContent = () => {
+    if (loading && !match) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
           <svg
-            className="h-8 w-8 animate-spin text-emerald-400"
+            className="h-7 w-7 animate-spin text-kb-accent"
             viewBox="0 0 24 24"
             fill="none"
           >
@@ -276,226 +237,255 @@ export default function LiveMatch() {
               d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
             />
           </svg>
-          <p className="mt-4 text-sm font-medium text-slate-300">
+          <p className="mt-3 text-xs font-medium text-kb-muted">
             Loading live match data for{" "}
-            <code className="text-emerald-300">{matchId}</code>...
+            <code className="text-kb-accent-text">{matchId}</code>...
           </p>
         </div>
-      )}
+      );
+    }
 
-      {/* Error State */}
-      {!loading && error && !match && (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 sm:p-8">
-          <h2 className="text-lg font-bold text-rose-200">
+    if (!loading && error && !match) {
+      return (
+        <div className="m-4 rounded-[12px] border border-red-500/30 bg-[var(--kb-danger-soft)] p-6">
+          <h2 className="text-base font-bold text-kb-danger-text">
             Unable to load match data
           </h2>
-          <p className="mt-2 text-sm text-rose-100/80">{error}</p>
-          <p className="mt-3 text-xs text-slate-300">
-            Ensure the backend server is running and connected to MongoDB Atlas (
-            <code className="rounded bg-slate-900 px-1.5 py-0.5">
-              KrikbuzzLiveDB
-            </code>
-            ).
+          <p className="mt-1.5 text-xs text-kb-text">{error}</p>
+          <p className="mt-2 text-[11px] text-kb-muted">
+            Ensure the backend server is running and connected to MongoDB Atlas.
           </p>
           <button
             type="button"
             onClick={retry}
-            className="mt-5 rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-400"
+            className="mt-4 rounded-lg bg-kb-danger px-4 py-2 text-xs font-bold text-white hover:brightness-110"
           >
             Try Again
           </button>
         </div>
-      )}
+      );
+    }
 
-      {/* Empty State */}
-      {!loading && !error && !match && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center">
-          <h2 className="text-lg font-bold text-white">No match found</h2>
-          <p className="mt-2 text-sm text-slate-400">
+    if (!loading && !error && !match) {
+      return (
+        <div className="m-4 rounded-[12px] border border-kb-border bg-kb-surface p-8 text-center">
+          <h2 className="text-base font-bold text-kb-text">No match found</h2>
+          <p className="mt-1.5 text-xs text-kb-muted">
             No live match data was returned for ID{" "}
-            <code className="text-emerald-300">{matchId}</code>.
+            <code className="text-kb-accent-text">{matchId}</code>.
           </p>
         </div>
-      )}
+      );
+    }
 
-      {/* Loaded Live Match Content */}
-      {match && (
-        <div className="space-y-6">
-          {isOfflineWithData && (
-            <div
-              role="status"
-              className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-200"
-            >
-              {isOfflineMode
-                ? "Offline mode: displaying cached scorecard (not live)."
-                : "Live stream interrupted — reconnecting automatically."}{" "}
-              {lastUpdated
-                ? `Last updated at ${lastUpdated.toLocaleTimeString()}. `
-                : ""}
-              {wsError ? `${wsError} ` : ""}
-              {match.battingTeam} {match.totalRuns}/{match.wickets} ({match.overs} ov).
-            </div>
-          )}
+    // Notice banner for offline/reconnecting when cached data is visible
+    const offlineBanner = isOfflineWithData && (
+      <div
+        role="status"
+        className="shrink-0 rounded-[10px] border border-amber-500/35 bg-[var(--kb-warning-soft)] px-3 py-1.5 text-[11px] font-medium text-kb-warning-text"
+      >
+        {isOfflineMode
+          ? "Offline mode: cached scorecard (not live)."
+          : "Live stream interrupted — reconnecting automatically."}{" "}
+        {lastUpdated ? `Saved ${lastUpdated.toLocaleTimeString()}. ` : ""}
+        {wsError ? `${wsError}` : ""}
+      </div>
+    );
 
-          <Scoreboard
+    if (activeSection === "live") {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-3.5 md:overflow-hidden">
+          {offlineBanner}
+          <div className="shrink-0">
+            <CurrentBatters
+              match={match}
+              onOpenScorecard={() => setActiveSection("scorecard")}
+            />
+          </div>
+
+          <CommentaryPanel
+            balls={balls}
+            className="min-h-[260px] flex-1 md:min-h-0"
+          />
+
+          <div className="shrink-0">
+            <PredictionCard
+              windowData={predictions.windowData}
+              currentUser={predictions.currentUser}
+              isAuthenticated={isAuthenticated}
+              isAdmin={isAdmin}
+              loading={predictions.loading}
+              submitting={predictions.submitting}
+              error={predictions.error}
+              submitFeedback={predictions.submitFeedback}
+              lastResult={predictions.lastResult}
+              onSubmit={predictions.submit}
+              compact
+              onOpenFull={() => setActiveSection("predictions")}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (activeSection === "scorecard") {
+      return (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          {offlineBanner}
+          <BattingTable match={match} />
+        </div>
+      );
+    }
+
+    if (activeSection === "predictions") {
+      return (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          {offlineBanner}
+          <PredictionCard
+            windowData={predictions.windowData}
+            currentUser={predictions.currentUser}
+            isAuthenticated={isAuthenticated}
+            isAdmin={isAdmin}
+            loading={predictions.loading}
+            submitting={predictions.submitting}
+            error={predictions.error}
+            submitFeedback={predictions.submitFeedback}
+            lastResult={predictions.lastResult}
+            onSubmit={predictions.submit}
+          />
+        </div>
+      );
+    }
+
+    if (activeSection === "leaderboard") {
+      return (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          {offlineBanner}
+          <Leaderboard
+            leaderboard={predictions.leaderboard}
+            currentUserId={predictions.currentUser?.userId || null}
+            loading={predictions.loading}
+            error={predictions.error}
+          />
+        </div>
+      );
+    }
+
+    if (activeSection === "history") {
+      return (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          {offlineBanner}
+          <PredictionHistory
+            history={predictions.history}
+            loading={predictions.loading}
+            error={predictions.error}
+            isAuthenticated={isAuthenticated}
+          />
+        </div>
+      );
+    }
+
+    if (activeSection === "summary") {
+      return (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          {offlineBanner}
+          <InningsSummaryCard summaries={inningsSummaries} showEmptyState />
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <>
+      <DashboardLayout
+        navbar={
+          <DashboardNavbar
+            connectionStatus={connectionStatus}
+            reconnectAttempt={reconnectAttempt}
+            isOfflineMode={isOfflineMode}
+            lastUpdated={lastUpdated}
+            onReconnect={retry}
+            wicketAlertsEnabled={wicketAlerts.enabled}
+            onToggleWicketAlerts={wicketAlerts.toggle}
+            chatOpen={chatOpen}
+            unreadCount={unreadCount}
+            onToggleChat={() => setChatOpen((prev) => !prev)}
+          />
+        }
+        scoreboard={
+          <CompactScoreboard
             match={match}
             recentBalls={balls}
             isOffline={isOfflineMode}
             connectionStatus={connectionStatus}
-            lastUpdated={lastUpdated}
           />
+        }
+        sidebar={
+          <DashboardSidebar
+            activeSection={activeSection}
+            onSelectSection={setActiveSection}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={toggleSidebar}
+            hasSummaries={inningsSummaries.length > 0}
+          />
+        }
+        chatSidebar={
+          <ChatSidebar
+            open={chatOpen}
+            onClose={() => setChatOpen(false)}
+            chatProps={chatProps}
+          />
+        }
+        mobileNav={
+          <MobileNavigation
+            activeSection={activeSection}
+            onSelectSection={setActiveSection}
+            hasSummaries={inningsSummaries.length > 0}
+          />
+        }
+      >
+        {renderSectionContent()}
+      </DashboardLayout>
 
-          {/* Innings Summary (appears when an innings has completed) */}
-          <InningsSummaryCard summaries={inningsSummaries} />
-
-          {/* Mobile Tabs (lg:hidden) */}
-          <div
-            role="tablist"
-            aria-label="Match centre sections"
-            onKeyDown={(e) => {
-              const idx = MOBILE_TABS.findIndex((t) => t.id === activeTab);
-              if (idx === -1) return;
-              let nextId = null;
-              if (e.key === "ArrowRight") {
-                e.preventDefault();
-                nextId = MOBILE_TABS[(idx + 1) % MOBILE_TABS.length].id;
-              } else if (e.key === "ArrowLeft") {
-                e.preventDefault();
-                nextId =
-                  MOBILE_TABS[(idx - 1 + MOBILE_TABS.length) % MOBILE_TABS.length].id;
-              } else if (e.key === "Home") {
-                e.preventDefault();
-                nextId = MOBILE_TABS[0].id;
-              } else if (e.key === "End") {
-                e.preventDefault();
-                nextId = MOBILE_TABS[MOBILE_TABS.length - 1].id;
-              }
-              if (nextId) {
-                setActiveTab(nextId);
-                tabRefs.current[nextId]?.focus();
-              }
-            }}
-            className="grid grid-cols-4 gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-1 lg:hidden"
+      {/* In-app wicket alert toast */}
+      {wicketAlerts.alert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="kb-drawer-shadow animate-fade-in fixed left-1/2 top-[68px] z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-2.5 rounded-[12px] border border-red-500/40 bg-kb-surface px-3 py-2.5"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-kb-danger text-xs font-black text-white">
+            W
+          </span>
+          <div className="min-w-0 flex-1 text-xs">
+            <p className="font-bold text-kb-danger-text">
+              Wicket! ({wicketAlerts.alert.over})
+            </p>
+            <p className="truncate text-kb-text">
+              {wicketAlerts.alert.batter} out &bull; {wicketAlerts.alert.score}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={wicketAlerts.dismiss}
+            aria-label="Dismiss wicket alert"
+            className="rounded p-1 text-kb-muted hover:text-kb-text"
           >
-            {MOBILE_TABS.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    tabRefs.current[tab.id] = el;
-                  }}
-                  id={`tab-${tab.id}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={selected}
-                  aria-controls={`panel-${tab.id}`}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`rounded-lg px-2 py-2 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-                    selected
-                      ? "bg-emerald-500 text-slate-950"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Scorecard & Commentary */}
-          <div
-            id="panel-scorecard"
-            className={`${
-              activeTab === "scorecard" ? "grid" : "hidden"
-            } grid-cols-1 gap-6 lg:grid lg:grid-cols-5`}
-          >
-            <div className="min-w-0 lg:col-span-3">
-              <BattingTable match={match} />
-            </div>
-            <div className="min-w-0 lg:col-span-2">
-              <BallHistory balls={balls} />
-            </div>
-          </div>
-
-          {/* Predictions & Leaderboard */}
-          <div
-            id="panel-predictions"
-            className={`${
-              activeTab === "predictions" ? "grid" : "hidden"
-            } grid-cols-1 gap-6 lg:grid lg:grid-cols-5`}
-          >
-            <div className="min-w-0 space-y-6 lg:col-span-3">
-              <PredictionCard
-                windowData={predictions.windowData}
-                currentUser={predictions.currentUser}
-                isAuthenticated={isAuthenticated}
-                isAdmin={isAdmin}
-                loading={predictions.loading}
-                submitting={predictions.submitting}
-                error={predictions.error}
-                submitFeedback={predictions.submitFeedback}
-                lastResult={predictions.lastResult}
-                onSubmit={predictions.submit}
-              />
-              <PredictionHistory
-                history={predictions.history}
-                loading={predictions.loading}
-                error={predictions.error}
-              />
-            </div>
-
-            <div className="min-w-0 lg:col-span-2">
-              <Leaderboard
-                leaderboard={predictions.leaderboard}
-                currentUserId={predictions.currentUser?.userId || null}
-                loading={predictions.loading}
-                error={predictions.error}
-              />
-            </div>
-          </div>
-
-          {/* Ask AI & Fan Chat */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div
-              id="panel-ask"
-              className={`min-w-0 ${activeTab === "ask" ? "block" : "hidden lg:block"}`}
-            >
-              <AskMatch
-                answer={askMatch.answer}
-                history={askMatch.history}
-                loading={askMatch.loading}
-                error={askMatch.error}
-                onAsk={askMatch.ask}
-                onClearError={askMatch.clearError}
-              />
-            </div>
-            <div
-              id="panel-chat"
-              className={`min-w-0 ${activeTab === "chat" ? "block" : "hidden lg:block"}`}
-            >
-              <FanChat
-                messages={chat.messages}
-                currentUser={chat.currentUser}
-                isAuthenticated={isAuthenticated}
-                loading={chat.loading}
-                loadingOlder={chat.loadingOlder}
-                sending={chat.sending}
-                error={chat.error}
-                sendFeedback={chat.sendFeedback}
-                hasMore={chat.hasMore}
-                cooldownSeconds={chat.cooldownSeconds}
-                connectionStatus={connectionStatus}
-                onSend={chat.sendMessage}
-                onLoadOlder={chat.loadOlder}
-                onClearFeedback={chat.clearFeedback}
-                onRetry={chat.refresh}
-              />
-            </div>
-          </div>
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
-    </main>
+
+      {/* Floating AI Match Assistant */}
+      <AIAssistantDrawer
+        open={aiDrawerOpen}
+        onOpen={() => setAiDrawerOpen(true)}
+        onClose={() => setAiDrawerOpen(false)}
+        chatOpen={chatOpen}
+        askProps={askProps}
+      />
+    </>
   );
 }

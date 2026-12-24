@@ -67,36 +67,35 @@ export default function AdminDashboard() {
   return (
     <main
       id="main-content"
-      className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:px-8"
     >
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="inline-flex items-center rounded-full border border-indigo-500/35 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
+          <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kb-ai-text">
             Admin Console
           </span>
-          <h1 className="mt-2 text-2xl font-extrabold text-white">
+          <h1 className="mt-1.5 text-xl font-extrabold text-kb-text">
             Match Simulator Dashboard
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Signed in as{" "}
-            <strong className="text-slate-200">{user?.name}</strong> (
+          <p className="mt-0.5 text-xs text-kb-muted">
+            Signed in as <strong className="text-kb-text">{user?.name}</strong> (
             {user?.email}) &bull; Role:{" "}
-            <strong className="uppercase text-indigo-300">{user?.role}</strong>
+            <strong className="uppercase text-kb-ai-text">{user?.role}</strong>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void loadStatus({ silent: false })}
             disabled={loading}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:opacity-50"
+            className="h-9 rounded-lg border border-kb-border bg-kb-surface px-3.5 text-xs font-semibold text-kb-text hover:border-kb-accent disabled:opacity-50"
           >
             {loading ? "Refreshing..." : "Refresh Status"}
           </button>
           <Link
             to="/live"
-            className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-slate-700"
+            className="inline-flex h-9 items-center rounded-lg bg-kb-accent px-3.5 text-xs font-bold text-kb-accent-fg hover:bg-kb-accent-hover"
           >
             Open Live Match &rarr;
           </Link>
@@ -106,119 +105,116 @@ export default function AdminDashboard() {
       {error && (
         <div
           role="alert"
-          className="mb-6 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-5 text-sm text-rose-200"
+          className="mb-4 rounded-[12px] border border-red-500/35 bg-[var(--kb-danger-soft)] p-4 text-xs text-kb-danger-text"
         >
           {error}
         </div>
       )}
 
       {loading && !statusData && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-12 text-center text-sm text-slate-400">
+        <div className="rounded-[12px] border border-kb-border bg-kb-surface p-10 text-center text-xs text-kb-muted">
           Loading live match &amp; simulator status from MongoDB...
         </div>
       )}
 
       {statusData && match && simulator && (
-        <div className="space-y-6">
-          {/* Simulator status strip */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-4">
+          <section className="kb-card-shadow rounded-[12px] border border-kb-border bg-kb-surface p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <TeamFlag team={match.teamA} className="h-4 w-6" />
-                  <h2 className="text-lg font-bold text-white">
+                  <h2 className="text-base font-bold text-kb-text">
                     {match.teamA} vs {match.teamB}
                   </h2>
                   <TeamFlag team={match.teamB} className="h-4 w-6" />
-                  <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
+                  <span className="rounded bg-kb-surface-2 px-2 py-0.5 text-[11px] font-semibold text-kb-muted">
                     ID: {match.matchId}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-kb-muted">
                   Innings {match.innings} ({match.inningsId}) &bull; Cycle #
                   {match.cycleNumber} &bull; Batting:{" "}
-                  <strong className="text-slate-200">{match.battingTeam}</strong>
+                  <strong className="text-kb-text">{match.battingTeam}</strong>
                 </p>
               </div>
 
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                   simulator.running
-                    ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-                    : "border-amber-500/35 bg-amber-500/15 text-amber-300"
+                    ? "border-emerald-600/30 bg-[var(--kb-accent-soft)] text-kb-accent-text"
+                    : "border-amber-500/35 bg-[var(--kb-warning-soft)] text-kb-warning-text"
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-1.5 w-1.5 rounded-full ${
                     simulator.running
-                      ? "animate-pulse bg-emerald-400"
-                      : "bg-amber-400"
+                      ? "animate-pulse bg-kb-accent"
+                      : "bg-kb-warning"
                   }`}
                 />
                 {simulator.running ? "Auto-Loop Active" : "Manual Only"}
               </span>
             </div>
 
-            <dl className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border border-kb-border bg-kb-inset p-3">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-kb-muted">
                   Current Score
                 </dt>
-                <dd className="mt-1 text-2xl font-black tabular-nums text-white">
+                <dd className="mt-1 text-xl font-black tabular-nums text-kb-text">
                   {match.totalRuns}/{match.wickets}
                 </dd>
-                <dd className="text-xs tabular-nums text-slate-400">
-                  {match.overs} overs &bull; CRR{" "}
-                  {Number(match.runRate || 0).toFixed(2)}
+                <dd className="text-[11px] tabular-nums text-kb-muted">
+                  {match.overs} ov &bull; CRR {Number(match.runRate || 0).toFixed(2)}
                 </dd>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-lg border border-kb-border bg-kb-inset p-3">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-kb-muted">
                   Last Sequence #
                 </dt>
-                <dd className="mt-1 text-2xl font-black tabular-nums text-emerald-300">
+                <dd className="mt-1 text-xl font-black tabular-nums text-kb-accent-text">
                   {match.lastSeq}
                 </dd>
-                <dd className="text-xs tabular-nums text-slate-400">
+                <dd className="text-[11px] tabular-nums text-kb-muted">
                   {statusData.ballCount} persisted balls
                 </dd>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-lg border border-kb-border bg-kb-inset p-3">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-kb-muted">
                   Loop Interval
                 </dt>
-                <dd className="mt-1 text-2xl font-black tabular-nums text-white">
+                <dd className="mt-1 text-xl font-black tabular-nums text-kb-text">
                   {Math.round(simulator.intervalMs / 1000)}s
                 </dd>
-                <dd className="text-xs text-slate-400">
+                <dd className="text-[11px] text-kb-muted">
                   {simulator.intervalMs}ms tick
                 </dd>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-lg border border-kb-border bg-kb-inset p-3">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-kb-muted">
                   Lock State
                 </dt>
-                <dd className="mt-1 text-xl font-extrabold text-white">
+                <dd className="mt-1 text-lg font-extrabold text-kb-text">
                   {simulator.isProcessing ? "Busy" : "Ready"}
                 </dd>
-                <dd className="text-xs text-slate-400">
-                  Singleton concurrency guard
+                <dd className="text-[11px] text-kb-muted">
+                  Singleton guard
                 </dd>
               </div>
             </dl>
           </section>
 
-          {/* Manual Delivery Control */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
-            <h2 className="text-base font-bold text-white">
+          <section className="kb-card-shadow rounded-[12px] border border-kb-border bg-kb-surface p-4 sm:p-5">
+            <h2 className="text-sm font-bold text-kb-text">
               Manual Simulation Control
             </h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1 text-xs text-kb-muted">
               Calls{" "}
-              <code className="rounded bg-slate-950 px-1.5 py-0.5 text-xs text-emerald-300">
+              <code className="rounded bg-kb-inset px-1.5 py-0.5 text-[11px] text-kb-accent-text">
                 POST /api/matches/demo/simulate
               </code>{" "}
               using the existing singleton simulator service. Commits atomically
@@ -228,26 +224,26 @@ export default function AdminDashboard() {
             {feedback && (
               <div
                 role={feedback.type === "error" ? "alert" : "status"}
-                className={`mt-4 rounded-xl border px-4 py-3 text-sm font-medium ${
+                className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
                   feedback.type === "success"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                    ? "border-emerald-600/30 bg-[var(--kb-accent-soft)] text-kb-accent-text"
+                    : "border-red-500/30 bg-[var(--kb-danger-soft)] text-kb-danger-text"
                 }`}
               >
                 {feedback.message}
               </div>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => void handleGenerateDelivery()}
                 disabled={simulating}
-                className="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-10 items-center justify-center rounded-[10px] bg-kb-accent px-5 text-xs font-bold text-kb-accent-fg hover:bg-kb-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {simulating ? "Generating Delivery..." : "Generate Delivery"}
               </button>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-kb-muted">
                 Last checked:{" "}
                 {new Date(statusData.checkedAt).toLocaleTimeString()}
               </span>

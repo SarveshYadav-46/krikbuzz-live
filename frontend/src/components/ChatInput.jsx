@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SendIcon } from "./Icons";
 
 const MAX_LENGTH = 300;
 
@@ -9,8 +10,15 @@ export default function ChatInput({
   sendFeedback,
   onSend,
   onClearFeedback,
+  compact = false,
+  value,
+  onValueChange,
 }) {
-  const [text, setText] = useState("");
+  const [internalText, setInternalText] = useState("");
+  const isControlled = typeof value === "string" && typeof onValueChange === "function";
+  const text = isControlled ? value : internalText;
+  const setText = isControlled ? onValueChange : setInternalText;
+
   const remaining = MAX_LENGTH - text.length;
   const isOverLimit = remaining < 0;
   const isLocked = sending || disabled || cooldownSeconds > 0;
@@ -45,82 +53,100 @@ export default function ChatInput({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="border-t border-slate-800 bg-slate-950/60 p-4">
+    <form
+      onSubmit={handleSubmit}
+      className={`shrink-0 border-t border-kb-border bg-kb-inset ${
+        compact ? "p-2.5" : "p-3.5"
+      }`}
+    >
       {sendFeedback && (
         <div
           role="alert"
-          className={`mb-3 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+          className={`mb-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
             sendFeedback.type === "moderation"
-              ? "border-rose-500/35 bg-rose-500/15 text-rose-200"
+              ? "border-red-500/35 bg-[var(--kb-danger-soft)] text-kb-danger-text"
               : sendFeedback.type === "rate_limit"
-              ? "border-amber-500/35 bg-amber-500/15 text-amber-200"
-              : "border-rose-500/25 bg-rose-500/10 text-rose-200"
+              ? "border-amber-500/35 bg-[var(--kb-warning-soft)] text-kb-warning-text"
+              : "border-red-500/30 bg-[var(--kb-danger-soft)] text-kb-danger-text"
           }`}
         >
           {sendFeedback.type === "moderation" && (
-            <strong className="mr-1.5 uppercase tracking-wide">Blocked:</strong>
+            <strong className="mr-1 uppercase tracking-wide">Blocked:</strong>
           )}
           {sendFeedback.type === "rate_limit" && (
-            <strong className="mr-1.5 uppercase tracking-wide">
-              Slow down:
-            </strong>
+            <strong className="mr-1 uppercase tracking-wide">Slow down:</strong>
           )}
           {sendFeedback.message}
           {sendFeedback.type === "rate_limit" && cooldownSeconds > 0 && (
-            <span className="ml-1.5 tabular-nums font-bold">
+            <span className="ml-1 font-bold tabular-nums">
               ({cooldownSeconds}s)
             </span>
           )}
         </div>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="flex-1">
-          <textarea
-            rows={1}
-            value={text}
-            onChange={handleChange}
-            onKeyDown={handleKeyDown}
-            disabled={disabled || cooldownSeconds > 0}
-            placeholder={
-              disabled
-                ? "Chat paused while disconnected..."
-                : cooldownSeconds > 0
-                ? `Wait ${cooldownSeconds}s before sending again...`
-                : "Cheer the shot! Press Enter to send..."
-            }
-            aria-label="Chat message"
-            className="w-full resize-none rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
-          />
-          <div className="mt-1 flex items-center justify-between px-1 text-[11px]">
-            <span className="text-slate-400">
-              Enter to send &bull; Shift+Enter newline
-            </span>
-            <span
-              className={`tabular-nums font-medium ${
-                isOverLimit
-                  ? "text-rose-400"
-                  : remaining <= 30
-                  ? "text-amber-300"
-                  : "text-slate-400"
-              }`}
-            >
-              {text.length}/{MAX_LENGTH}
-            </span>
-          </div>
-        </div>
+      <div className="flex items-end gap-2">
+        <textarea
+          rows={1}
+          value={text}
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+          disabled={disabled || cooldownSeconds > 0}
+          placeholder={
+            disabled
+              ? "Chat paused while disconnected..."
+              : cooldownSeconds > 0
+              ? `Wait ${cooldownSeconds}s...`
+              : "Say something..."
+          }
+          aria-label="Chat message"
+          className="max-h-24 min-h-[38px] flex-1 resize-none rounded-[10px] border border-kb-border bg-kb-surface px-3 py-2 text-[13px] text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent disabled:cursor-not-allowed disabled:opacity-60"
+        />
 
         <button
           type="submit"
           disabled={isLocked || isOverLimit || text.trim().length === 0}
-          className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 px-5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 sm:mb-5"
+          aria-label={
+            sending
+              ? "Sending message"
+              : cooldownSeconds > 0
+              ? `Wait ${cooldownSeconds} seconds`
+              : "Send message"
+          }
+          title="Send message"
+          className="inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-kb-accent px-3 text-xs font-bold text-kb-accent-fg hover:bg-kb-accent-hover disabled:cursor-not-allowed disabled:bg-kb-surface-2 disabled:text-kb-subtle"
         >
-          {sending
-            ? "Sending..."
-            : cooldownSeconds > 0
-            ? `Wait ${cooldownSeconds}s`
-            : "Send"}
+          {compact ? (
+            cooldownSeconds > 0 ? (
+              <span className="tabular-nums">{cooldownSeconds}s</span>
+            ) : (
+              <SendIcon className="h-4 w-4" />
+            )
+          ) : sending ? (
+            "Sending..."
+          ) : cooldownSeconds > 0 ? (
+            `Wait ${cooldownSeconds}s`
+          ) : (
+            "Send"
+          )}
         </button>
+      </div>
+
+      <div className="mt-1 flex items-center justify-between px-0.5 text-[10px]">
+        <span className="text-kb-subtle">
+          Enter to send &bull; Shift+Enter newline
+        </span>
+        <span
+          className={`font-medium tabular-nums ${
+            isOverLimit
+              ? "text-kb-danger-text"
+              : remaining <= 30
+              ? "text-kb-warning-text"
+              : "text-kb-subtle"
+          }`}
+        >
+          {text.length}/{MAX_LENGTH}
+        </span>
       </div>
     </form>
   );

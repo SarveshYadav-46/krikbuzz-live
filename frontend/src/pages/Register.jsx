@@ -66,19 +66,19 @@ export default function Register() {
   return (
     <main
       id="main-content"
-      className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-14 sm:px-6"
+      className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-10 sm:px-6"
     >
-      <div className="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl backdrop-blur sm:p-8">
+      <div className="kb-card-shadow w-full rounded-[12px] border border-kb-border bg-kb-surface p-6 sm:p-7">
         <div className="text-center">
-          <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
+          <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kb-ai-text">
             Fan Registration
           </span>
-          <h1 className="mt-4 text-2xl font-extrabold text-white">
+          <h1 className="mt-3 text-xl font-extrabold text-kb-text">
             Create your account
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            All public registrations create a{" "}
-            <strong className="text-emerald-300">Fan</strong> account for live
+          <p className="mt-1 text-xs text-kb-muted">
+            Public registrations create a{" "}
+            <strong className="text-kb-accent-text">Fan</strong> account for live
             predictions and chat.
           </p>
         </div>
@@ -86,17 +86,17 @@ export default function Register() {
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-200"
+            className="mt-4 rounded-lg border border-red-500/35 bg-[var(--kb-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-kb-danger-text"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5" noValidate>
           <div>
             <label
               htmlFor="register-name"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Display Name
             </label>
@@ -110,14 +110,14 @@ export default function Register() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Cricket Fan"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="mt-1 h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
             />
           </div>
 
           <div>
             <label
               htmlFor="register-email"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Email Address
             </label>
@@ -129,18 +129,18 @@ export default function Register() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="fan@example.com"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="mt-1 h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
             />
           </div>
 
           <div>
             <label
               htmlFor="register-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Password
             </label>
-            <div className="relative mt-1.5">
+            <div className="relative mt-1">
               <input
                 id="register-password"
                 type={showPassword ? "text" : "password"}
@@ -150,13 +150,13 @@ export default function Register() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 8 characters"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-16 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 pr-14 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-slate-400 transition hover:text-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-[11px] font-semibold text-kb-muted hover:text-kb-accent-text"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
@@ -166,7 +166,7 @@ export default function Register() {
           <div>
             <label
               htmlFor="register-confirm"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Confirm Password
             </label>
@@ -178,25 +178,25 @@ export default function Register() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter your password"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="mt-1 h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="mt-2 inline-flex w-full items-center justify-center rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-1 inline-flex h-10 w-full items-center justify-center rounded-[10px] bg-kb-accent px-5 text-sm font-bold text-kb-accent-fg hover:bg-kb-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? "Creating account..." : "Create Fan Account"}
           </button>
         </form>
 
-        <p className="mt-6 border-t border-slate-800 pt-5 text-center text-xs text-slate-400">
+        <p className="mt-5 border-t border-kb-border pt-4 text-center text-xs text-kb-muted">
           Already have an account?{" "}
           <Link
             to="/login"
             state={{ from: fromPath }}
-            className="font-semibold text-emerald-400 hover:text-emerald-300"
+            className="font-semibold text-kb-accent-text hover:underline"
           >
             Sign in
           </Link>

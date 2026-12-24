@@ -2,99 +2,111 @@ export default function BattingTable({ match }) {
   const stats = match?.battingStats || [];
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-4 sm:px-5">
+    <section className="kb-card-shadow overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kb-border px-3.5 py-2.5 sm:px-4">
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-white">
-            Batting Scorecard &mdash; {match?.battingTeam}
+          <h2 className="text-sm font-bold text-kb-text">
+            Full Batting Scorecard &mdash; {match?.battingTeam}
           </h2>
-          <p className="text-xs text-slate-400">
-            Live batter statistics for Innings {match?.innings}
+          <p className="text-[11px] text-kb-muted">
+            Innings {match?.innings} &bull; {match?.totalRuns}/{match?.wickets} ({match?.overs} ov)
           </p>
         </div>
-        <span className="shrink-0 rounded-md bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300">
-          {stats.length} players
+        <span className="shrink-0 rounded-md bg-kb-surface-2 px-2 py-0.5 text-[11px] font-semibold text-kb-muted">
+          {stats.length} batters
         </span>
       </div>
 
       {stats.length === 0 ? (
-        <div className="p-6 text-center text-sm text-slate-400">
+        <div className="p-6 text-center text-xs text-kb-muted">
           No batting statistics available yet.
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-left text-sm">
+          <table className="w-full min-w-[340px] text-left text-xs sm:text-[13px]">
             <caption className="sr-only">
               Batting scorecard for {match?.battingTeam}, Innings {match?.innings}
             </caption>
             <thead>
-              <tr className="border-b border-slate-800/80 bg-slate-950/50 text-xs uppercase tracking-wider text-slate-400">
-                <th className="px-3 py-3 font-semibold sm:px-5">Batter</th>
-                <th className="px-2 py-3 text-right font-semibold sm:px-3">R</th>
-                <th className="px-2 py-3 text-right font-semibold sm:px-3">B</th>
-                <th className="px-2 py-3 text-right font-semibold sm:px-3">4s</th>
-                <th className="px-2 py-3 text-right font-semibold sm:px-3">6s</th>
-                <th className="px-3 py-3 text-right font-semibold sm:px-5">SR</th>
+              <tr className="border-b border-kb-border bg-kb-inset text-[10px] uppercase tracking-wider text-kb-muted">
+                <th className="px-3 py-2 font-bold sm:px-4">Batter</th>
+                <th className="px-2 py-2 text-right font-bold">R</th>
+                <th className="px-2 py-2 text-right font-bold">B</th>
+                <th className="px-2 py-2 text-right font-bold">4s</th>
+                <th className="px-2 py-2 text-right font-bold">6s</th>
+                <th className="px-3 py-2 text-right font-bold sm:px-4">SR</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-kb-border-subtle">
               {stats.map((player) => {
                 const isStriker = player.name === match?.striker && !player.isOut;
                 const isNonStriker =
                   player.name === match?.nonStriker && !player.isOut;
                 const isAtCrease = isStriker || isNonStriker;
+                const isYetToBat = !player.isOut && !isAtCrease && player.balls === 0;
 
                 return (
                   <tr
                     key={player.name}
-                    className={`transition ${
+                    className={
                       isStriker
-                        ? "bg-emerald-500/10"
+                        ? "bg-[var(--kb-accent-soft)]"
                         : isAtCrease
-                        ? "bg-slate-800/40"
-                        : "hover:bg-slate-800/30"
-                    }`}
+                        ? "bg-kb-inset"
+                        : "hover:bg-kb-inset"
+                    }
                   >
-                    <td className="px-3 py-3 sm:px-5">
-                      <div className="flex items-center gap-2">
+                    <td className="px-3 py-2 sm:px-4">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`font-medium ${
+                          className={`font-semibold ${
                             isStriker
-                              ? "text-emerald-300"
-                              : player.isOut
-                              ? "text-slate-400"
-                              : "text-slate-100"
+                              ? "text-kb-accent-text"
+                              : player.isOut || isYetToBat
+                              ? "text-kb-muted"
+                              : "text-kb-text"
                           }`}
                         >
                           {player.name}
                           {isStriker ? "*" : ""}
                         </span>
                         {player.isOut && (
-                          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-300">
+                          <span className="rounded bg-red-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase text-kb-danger-text">
                             out
                           </span>
                         )}
                         {isAtCrease && !player.isOut && (
-                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
-                            {isStriker ? "strike" : "batting"}
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                              isStriker
+                                ? "bg-kb-accent text-kb-accent-fg"
+                                : "bg-kb-surface-2 text-kb-text"
+                            }`}
+                          >
+                            {isStriker ? "strike" : "non-strike"}
+                          </span>
+                        )}
+                        {isYetToBat && (
+                          <span className="rounded bg-kb-surface-2 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-kb-muted">
+                            yet to bat
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-2 py-3 text-right font-bold tabular-nums text-white sm:px-3">
-                      {player.runs}
+                    <td className="px-2 py-2 text-right font-bold tabular-nums text-kb-text">
+                      {isYetToBat ? "—" : player.runs}
                     </td>
-                    <td className="px-2 py-3 text-right tabular-nums text-slate-300 sm:px-3">
-                      {player.balls}
+                    <td className="px-2 py-2 text-right tabular-nums text-kb-muted">
+                      {isYetToBat ? "—" : player.balls}
                     </td>
-                    <td className="px-2 py-3 text-right tabular-nums text-slate-300 sm:px-3">
-                      {player.fours}
+                    <td className="px-2 py-2 text-right tabular-nums text-kb-muted">
+                      {isYetToBat ? "—" : player.fours}
                     </td>
-                    <td className="px-2 py-3 text-right tabular-nums text-slate-300 sm:px-3">
-                      {player.sixes}
+                    <td className="px-2 py-2 text-right tabular-nums text-kb-muted">
+                      {isYetToBat ? "—" : player.sixes}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-300 sm:px-5">
-                      {Number(player.strikeRate || 0).toFixed(2)}
+                    <td className="px-3 py-2 text-right tabular-nums text-kb-muted sm:px-4">
+                      {isYetToBat ? "—" : Number(player.strikeRate || 0).toFixed(1)}
                     </td>
                   </tr>
                 );

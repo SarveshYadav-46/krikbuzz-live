@@ -35,7 +35,7 @@ export default function Login() {
     try {
       const data = await login({ email: trimmedEmail, password });
       if (data.user?.role === "admin") {
-        navigate(fromPath === "/admin" ? "/admin" : "/admin", { replace: true });
+        navigate("/admin", { replace: true });
       } else {
         navigate(fromPath && fromPath !== "/admin" ? fromPath : "/live", {
           replace: true,
@@ -55,26 +55,25 @@ export default function Login() {
   return (
     <main
       id="main-content"
-      className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-14 sm:px-6"
+      className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-10 sm:px-6"
     >
-      <div className="w-full overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl backdrop-blur sm:p-8">
+      <div className="kb-card-shadow w-full rounded-[12px] border border-kb-border bg-kb-surface p-6 sm:p-7">
         <div className="text-center">
-          <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+          <span className="inline-flex items-center rounded-full border border-emerald-600/30 bg-[var(--kb-accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kb-accent-text">
             Krikbuzz Live Account
           </span>
-          <h1 className="mt-4 text-2xl font-extrabold text-white">
+          <h1 className="mt-3 text-xl font-extrabold text-kb-text">
             Sign in to your account
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Submit over predictions, join live fan chat, or access admin
-            controls.
+          <p className="mt-1 text-xs text-kb-muted">
+            Submit over predictions, join live fan chat, or access admin controls.
           </p>
         </div>
 
         {sessionNotice && (
           <div
             role="status"
-            className="mt-5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-200"
+            className="mt-4 rounded-lg border border-amber-500/35 bg-[var(--kb-warning-soft)] px-3.5 py-2.5 text-xs font-medium text-kb-warning-text"
           >
             {sessionNotice}
           </div>
@@ -83,17 +82,17 @@ export default function Login() {
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-200"
+            className="mt-4 rounded-lg border border-red-500/35 bg-[var(--kb-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-kb-danger-text"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5" noValidate>
           <div>
             <label
               htmlFor="login-email"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Email Address
             </label>
@@ -105,18 +104,18 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="fan@example.com"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="mt-1 h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
             />
           </div>
 
           <div>
             <label
               htmlFor="login-password"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              className="block text-[11px] font-bold uppercase tracking-wider text-kb-muted"
             >
               Password
             </label>
-            <div className="relative mt-1.5">
+            <div className="relative mt-1">
               <input
                 id="login-password"
                 type={showPassword ? "text" : "password"}
@@ -125,13 +124,13 @@ export default function Login() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-16 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="h-10 w-full rounded-[10px] border border-kb-border bg-kb-inset px-3 pr-14 text-sm text-kb-text placeholder-kb-subtle focus:border-kb-accent focus:outline-none focus:ring-1 focus:ring-kb-accent"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-slate-400 transition hover:text-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-[11px] font-semibold text-kb-muted hover:text-kb-accent-text"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
@@ -141,25 +140,25 @@ export default function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="mt-2 inline-flex w-full items-center justify-center rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-1 inline-flex h-10 w-full items-center justify-center rounded-[10px] bg-kb-accent px-5 text-sm font-bold text-kb-accent-fg hover:bg-kb-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? "Signing in..." : "Sign In"}
           </button>
         </form>
 
-        <div className="mt-6 space-y-2 border-t border-slate-800 pt-5 text-center text-xs text-slate-400">
+        <div className="mt-5 space-y-1.5 border-t border-kb-border pt-4 text-center text-xs text-kb-muted">
           <p>
             New to Krikbuzz Live?{" "}
             <Link
               to="/register"
               state={{ from: fromPath }}
-              className="font-semibold text-emerald-400 hover:text-emerald-300"
+              className="font-semibold text-kb-accent-text hover:underline"
             >
               Create a fan account
             </Link>
           </p>
           <p>
-            <Link to="/live" className="text-slate-400 hover:text-slate-200">
+            <Link to="/live" className="text-kb-subtle hover:text-kb-text">
               Continue watching as guest &rarr;
             </Link>
           </p>

@@ -12,76 +12,73 @@ export default function MatchCard({ match }) {
   return (
     <Link
       to={targetHref}
-      className="group block overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/90 to-slate-950 p-6 shadow-xl transition hover:border-emerald-500/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
+      className="kb-card-shadow group block overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface p-4 hover:border-kb-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-kb-accent sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-300">
+          <span className="rounded-md border border-indigo-500/30 bg-[var(--kb-ai-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kb-ai-text">
             Simulated Demo
           </span>
-          <span className="text-xs font-medium text-slate-400">
+          <span className="text-[11px] font-medium text-kb-muted">
             T20 &bull; ID: {match.matchId}
           </span>
         </div>
 
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
             isCached
-              ? "border border-amber-500/35 bg-amber-500/15 text-amber-300"
+              ? "border-amber-500/35 bg-[var(--kb-warning-soft)] text-kb-warning-text"
               : isLive
-              ? "border border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-              : "border border-slate-700 bg-slate-800 text-slate-300"
+              ? "border-emerald-600/30 bg-[var(--kb-accent-soft)] text-kb-accent-text"
+              : "border-kb-border bg-kb-surface-2 text-kb-muted"
           }`}
         >
           {isLive && (
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-kb-accent" />
           )}
           {isCached ? "Cached" : isLive ? "Live Sim" : match.status}
         </span>
       </div>
 
-      <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 text-lg font-extrabold text-white transition group-hover:text-emerald-300">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-base font-extrabold text-kb-text group-hover:text-kb-accent-text">
               <TeamFlag team={match.teamA} className="h-4 w-6" />
               {match.teamA}
             </span>
-            <span className="text-xs font-semibold uppercase text-slate-500">
-              vs
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-lg font-extrabold text-white transition group-hover:text-emerald-300">
+            <span className="text-xs font-semibold uppercase text-kb-subtle">vs</span>
+            <span className="inline-flex items-center gap-1.5 text-base font-extrabold text-kb-text group-hover:text-kb-accent-text">
               <TeamFlag team={match.teamB} className="h-4 w-6" />
               {match.teamB}
             </span>
           </div>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Batting:{" "}
-            <strong className="text-slate-100">{match.battingTeam}</strong>{" "}
+          <p className="mt-1 text-xs text-kb-muted">
+            Batting: <strong className="text-kb-text">{match.battingTeam}</strong>{" "}
             &bull; Innings {match.innings}
           </p>
         </div>
 
         <div className="sm:text-right">
-          <div className="text-3xl font-black tabular-nums text-white">
+          <div className="text-2xl font-black tabular-nums text-kb-text">
             {match.totalRuns}/{match.wickets}
           </div>
-          <div className="text-xs font-semibold text-slate-400">
+          <div className="text-xs font-semibold text-kb-muted">
             {match.overs} ov &bull; CRR {Number(match.runRate || 0).toFixed(2)}
           </div>
         </div>
       </div>
 
       {isChasing && (
-        <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200">
+        <div className="mt-3 rounded-lg border border-amber-500/25 bg-[var(--kb-warning-soft)] px-3 py-1.5 text-xs font-medium text-kb-warning-text">
           Target: <strong>{match.target}</strong> runs (need{" "}
           <strong>{Math.max(0, match.target - match.totalRuns)}</strong> more)
         </div>
       )}
 
-      <div className="mt-5 flex items-center justify-between border-t border-slate-800/80 pt-3.5 text-xs">
-        <span className="text-slate-400">Delivery #{match.lastSeq}</span>
-        <span className="font-bold text-emerald-400 transition group-hover:translate-x-0.5">
+      <div className="mt-4 flex items-center justify-between border-t border-kb-border-subtle pt-3 text-xs">
+        <span className="text-kb-muted">Delivery #{match.lastSeq}</span>
+        <span className="font-bold text-kb-accent-text group-hover:translate-x-0.5">
           Open Live Match Centre &rarr;
         </span>
       </div>
