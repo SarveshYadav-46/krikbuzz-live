@@ -76,7 +76,7 @@ All live-match UI features below are implemented in the current repository and d
 |---|---|---|
 | Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`cycleNumber: 28–30`, `lastSeq: 7250+` on 2026-12-25) |
 | WebSocket Hub, Room Isolation & Zero-Gap Replay | Verified / Completed | Backpressure-aware replay + live buffer drain verified (`52/52` replay in prod) |
-| 50-Client Production WS Latency (`< 1s` all deliveries) | **FAIL** (Infra / Transport) | 60-ball test (`3000` expected): `2977` received, `23` missed, `0` dup/out-of-order, `1327/2977` >1s; root cause is Cloudflare→Render transport stalls (even `GET /api/health` spiked to `4005ms`) + `705ms` Atlas tx RTT |
+| 50-Client Production WS Latency (`< 1s` all deliveries) | **FAIL** (Infra / Transport) | Run 1 (`seq 7152–7211`): `2977/3000`, `23` missed, `1327/2977` >1s. Run 2 (`seq 7417–7476`): `3000/3000`, `0` missed/dup/out-of-order/disconnect, `avg=259.99ms`, `p95=252ms`, **`101/3000` >1s** (`seq 7431` spike). Server telemetry proved `peakBufferedBytes: 0` & `avgBroadcastMs: 2.75ms`; DB `txDurationMs: 946.78ms` (~`238.5ms`/RT to Atlas Mumbai) |
 | Over Predictions (`0-5`, `6-10`, `11+`) & Exact-Once Scoring | Verified / Completed | Tested live in prod (`cycle-30-inn-1` over `9`: predicted `6-10`, actual `2` (`0-5`), auto-scored `3` pts) |
 | Live Ranked Leaderboard | Verified / Completed | Verified live in prod (`4` players; `QA Reviewer Fan` ranked `#2` with `3` pts) |
 | Fan Chat (`5/10s` accepted, `12/30s` attempts) | Verified / Completed | Clean message accepted (`201`) and persisted in prod chat history |
@@ -569,7 +569,27 @@ Executed on **`2026-12-25T05:07:41.368Z`** against live Render WebSocket (`wss:/
   - *AI commentary queue blocking:* Runs asynchronously post-commit (`handleBallCreated` broadcasts synchronously before AI/prediction listeners).
 - **Primary root cause of `> 1s` spikes (FAIL):** **Network / Cloudflare `DEL` → Render US origin transport stalls.** A control probe with **only 1 WebSocket client** and parallel `GET /api/health` requests (which return 15 bytes `{"status":"ok"}` with zero DB/WS/AI) recorded `GET /api/health` latencies of **`4005ms`**, **`1057ms`**, `299ms`, `297ms`, **`3743ms`**, and `705ms` — proving multi-second stalls occur on the hosting/network path itself. In the 60-ball run, balls `seq 7157–7158` flushed together (`5.6s / 2.6s`) and balls `seq 7187–7211` buffered behind a ~`149s` transport stall before flushing in a burst across all `49` remaining clients while the server kept ticking every `3000ms`.
 - **Secondary factor (`~705ms` baseline DB RTT):** Every MongoDB transaction takes `~705ms` due to cross-region Render ↔ Atlas round-trips, consuming ~70% of a 1-second *start-to-client* budget before `ws.send()` runs. On healthy balls, post-commit WS delivery alone is `~134–160ms` (with `19–21ms` fan-out spread).
-- **Lightweight instrumentation added:** `cricketSimulator.js` (`getTimingStats()`), `wsServer.js` (`getBroadcastStats()`), and `healthController.js` (`performance` object on `/api/health/details` with `eventLoopDelayMs`, `memoryMb`, `simulator`, `websocket`) — pending deployment to Render so server-side metrics are observable in production.
+- **Lightweight instrumentation & commentary fix (deployed in `357a58f`):** `cricketSimulator.js` (`getTimingStats()`), `wsServer.js` (`getBroadcastStats()`, `peakBufferedBytes`, `disconnectReasons`), `healthController.js` (`performance` object on `/api/health/details`), and `commentaryService.js` (rejects ambiguous wicket phrases like `"without scoring"`, `"for zero"`, `"scoreless"`).
+
+#### Post-Deploy 60-Ball Benchmark — Run 2 (With Server Telemetry & Auto-Reconnect)
+
+Executed on **`2026-12-25T05:18:52.080Z`** (`seq 7417–7476`, `50/50` clients ready in `4150ms`, clock drift `6ms`: `-1973.0ms` → `-1967.0ms`, ping RTT `min=276ms`, `p50=278ms`, `avg=293.75ms`, `max=361ms`):
+
+- **Deliveries:** `3000 / 3000` live received (`0` missed, `0` duplicates, `0` out-of-order, `0` disconnects, `0` client errors)
+- **WS Latency (calibrated one-way):** `min=123ms`, `p50=140ms`, `avg=259.99ms`, `p95=252ms`, `p99=4458ms`, `max=9036ms`, **`101 / 3000` > `1000ms`** (spike on `seq 7431`)
+- **Total Pipeline (`txStart` → client):** `min=830ms`, `p50=850ms`, `avg=968.28ms`, `p95=964ms`, `p99=5172ms`, `max=9750ms`, `107 / 3000` > `1000ms`
+- **Fan-Out Spread:** `min=0ms`, `p50=5ms`, `avg=12.64ms`, `p95=20ms`, `p99=94ms`, `max=4605ms`, `3 / 3000` > `1000ms`
+- **Server-Side Telemetry During Run (`/api/health/details`):**
+  - `eventLoopDelayMs`: `mean=20.28ms`, `p95=20.40ms`, `p99=21.35ms`, `max=300.68ms` (unchanged from pre-benchmark startup peak)
+  - `memoryMb`: `rss=117.2 MB` (peak `117.8 MB`), `heapUsed=31.4 MB`, `heapTotal=38.2 MB`
+  - `simulator.tickIntervalMs`: `min=2999ms`, `avg=3000.18ms`, `p95=3001ms`, `max=3004ms`
+  - `simulator.txDurationMs` (4 Atlas RTs): **`min=939.89ms`, `avg=946.78ms`, `p95=954.23ms`, `max=1100.99ms`** (`retriedCount: 0`)
+  - `simulator.eventBusEmitMs`: `avg=3.01ms`, `max=52.93ms`
+  - `websocket.broadcastMs` (52 clients): `avg=2.75ms`, `max=52.67ms`
+  - `websocket.peakBufferedBytes`: **`0`** · `slowClientTerminations`: `0` · all `disconnectReasons`: `0`
+- **Forced-Disconnect Recovery Test:** Client received `7493` → terminated → offline `12s` → reconnected (`since=7493`) → replayed `[7494, 7495, 7496, 7497]` → `replay_complete: true` → resumed live `[7498]` (`strictlyConsecutive: true`, `duplicates: 0`).
+- **Region Diagnosis:** Atlas `cluster0.rchqxt8.mongodb.net` (`159.41.174.253`) resolves to **Mumbai, India (`AS8011 MongoDB, Inc.`)** (`33–47ms` TCP RTT locally). Render's `946.78ms` − `708.28ms` = **`238.5ms` per MongoDB round-trip**, consistent with a US/Oregon Render region communicating across continents to Mumbai Atlas. Exact Render region is hidden behind Cloudflare (`cf-ray: DEL`) and should be confirmed in the Render Dashboard.
+- **Multi-Location Client Testing:** **NOT VERIFIED** from this single workspace machine.
 
 *(Historical shorter runs kept for transparency: `2026-12-24` across `seq 6422–6424` recorded `150/150`, `avg ≈ 198ms`, `max ≈ 491ms`, `0` >1s; `2026-12-25` 3-ball run across `seq 6916–6918` recorded `150/150`, `50/150` >1s due to a `3.76–4.07s` spike on `seq 6918`.)*
 
