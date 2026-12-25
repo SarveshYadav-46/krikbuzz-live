@@ -10,6 +10,14 @@ const DEFAULT_HEARTBEAT_MS = 30000;
 const DEFAULT_MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB slow-client threshold
 const DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024; // 64 KB inbound frame cap
 
+let latestBroadcastStatsProvider = null;
+
+export function getActiveWsBroadcastStats() {
+  return typeof latestBroadcastStatsProvider === "function"
+    ? latestBroadcastStatsProvider()
+    : null;
+}
+
 const CLOSE_CODES = {
   NORMAL: 1000,
   GOING_AWAY: 1001,
@@ -127,6 +135,26 @@ export function attachWebSocketServer(
 
   /** @type {Map<string, Set<object>>} */
   const rooms = new Map();
+  const broadcastHistory = [];
+  let slowClientTerminations = 0;
+  let peakBufferedBytes = 0;
+  const disconnectReasons = {
+    close_1000: 0,
+    close_1001: 0,
+    close_1006: 0,
+    close_other: 0,
+    stale_pong: 0,
+    slow_client: 0,
+    ws_error: 0,
+    send_error: 0,
+  };
+
+  function recordCloseReason(code) {
+    if (code === 1000) disconnectReasons.close_1000 += 1;
+    else if (code === 1001) disconnectReasons.close_1001 += 1;
+    else if (code === 1006) disconnectReasons.close_1006 += 1;
+    else disconnectReasons.close_other += 1;
+  }
 
   function addClientToRoom(clientState) {
     let room = rooms.get(clientState.matchId);
@@ -158,7 +186,12 @@ export function attachWebSocketServer(
     }
 
     // Protect server & healthy clients from stalled slow consumers
+    if (ws.bufferedAmount > peakBufferedBytes) {
+      peakBufferedBytes = ws.bufferedAmount;
+    }
     if (ws.bufferedAmount > maxBufferedBytes) {
+      slowClientTerminations += 1;
+      disconnectReasons.slow_client += 1;
       console.warn(
         `[WS] Terminating slow client on match "${clientState.matchId}" (bufferedAmount=${ws.bufferedAmount}).`
       );
@@ -170,6 +203,7 @@ export function attachWebSocketServer(
     try {
       ws.send(json, (err) => {
         if (err && !clientState.closed) {
+          disconnectReasons.send_error += 1;
           removeClientFromRoom(clientState);
           ws.terminate();
         }
@@ -223,16 +257,39 @@ export function attachWebSocketServer(
     const seq = payload.ball.seq;
     if (!Number.isInteger(seq) || seq < 1) return;
 
+    const startHr = process.hrtime.bigint();
     const message = buildBallMessage(payload.ball, {
       match: payload.match,
       replay: false,
       emittedAt: Date.now(),
     });
     const entry = { seq, json: JSON.stringify(message) };
+    const targets = Array.from(room);
 
     // Snapshot room iteration because slow clients may be removed mid-broadcast
-    for (const clientState of Array.from(room)) {
+    for (const clientState of targets) {
       deliverLiveToClient(clientState, entry);
+    }
+
+    const broadcastMs = Number(process.hrtime.bigint() - startHr) / 1e6;
+    let maxBufferedAfter = 0;
+    for (const cs of targets) {
+      if (cs.ws && cs.ws.bufferedAmount > maxBufferedAfter) {
+        maxBufferedAfter = cs.ws.bufferedAmount;
+      }
+    }
+    if (maxBufferedAfter > peakBufferedBytes) {
+      peakBufferedBytes = maxBufferedAfter;
+    }
+    broadcastHistory.push({
+      seq,
+      clientCount: targets.length,
+      payloadBytes: Buffer.byteLength(entry.json, "utf8"),
+      broadcastMs: Number(broadcastMs.toFixed(2)),
+      maxBufferedBytes: maxBufferedAfter,
+    });
+    if (broadcastHistory.length > 60) {
+      broadcastHistory.shift();
     }
   };
 
@@ -370,11 +427,13 @@ export function attachWebSocketServer(
       clientState.isAlive = true;
     });
 
-    ws.on("close", () => {
+    ws.on("close", (code) => {
+      recordCloseReason(code);
       removeClientFromRoom(clientState);
     });
 
     ws.on("error", () => {
+      disconnectReasons.ws_error += 1;
       removeClientFromRoom(clientState);
     });
 
@@ -521,6 +580,7 @@ export function attachWebSocketServer(
           continue;
         }
         if (!clientState.isAlive) {
+          disconnectReasons.stale_pong += 1;
           console.warn(
             `[WS] Terminating stale client on match "${clientState.matchId}" (missed pong).`
           );
@@ -555,8 +615,44 @@ export function attachWebSocketServer(
     return total;
   }
 
+  function getBroadcastStats() {
+    const recent = broadcastHistory;
+    if (recent.length === 0) {
+      return {
+        connectedClients: getClientCount(),
+        sampleCount: 0,
+        last: null,
+        avgBroadcastMs: null,
+        maxBroadcastMs: null,
+        avgPayloadBytes: null,
+        peakBufferedBytes,
+        slowClientTerminations,
+        disconnectReasons: { ...disconnectReasons },
+      };
+    }
+    const avgMs = recent.reduce((acc, e) => acc + e.broadcastMs, 0) / recent.length;
+    const maxMs = Math.max(...recent.map((e) => e.broadcastMs));
+    const avgBytes = recent.reduce((acc, e) => acc + e.payloadBytes, 0) / recent.length;
+    return {
+      connectedClients: getClientCount(),
+      sampleCount: recent.length,
+      last: recent[recent.length - 1],
+      avgBroadcastMs: Number(avgMs.toFixed(2)),
+      maxBroadcastMs: Number(maxMs.toFixed(2)),
+      avgPayloadBytes: Math.round(avgBytes),
+      peakBufferedBytes,
+      slowClientTerminations,
+      disconnectReasons: { ...disconnectReasons },
+    };
+  }
+
+  latestBroadcastStatsProvider = getBroadcastStats;
+
   function close() {
     clearInterval(heartbeatTimer);
+    if (latestBroadcastStatsProvider === getBroadcastStats) {
+      latestBroadcastStatsProvider = null;
+    }
     eventBus.off(EVENTS.BALL_CREATED, handleBallCreated);
     eventBus.off(EVENTS.PREDICTION_WINDOW, handlePredictionWindow);
     eventBus.off(EVENTS.PREDICTION_RESULT, handlePredictionResult);
@@ -586,6 +682,7 @@ export function attachWebSocketServer(
     wss,
     rooms,
     getClientCount,
+    getBroadcastStats,
     close,
   };
 }

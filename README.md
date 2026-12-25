@@ -74,18 +74,18 @@ All live-match UI features below are implemented in the current repository and d
 
 | Feature | Status | Notes |
 |---|---|---|
-| Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`cycleNumber: 28`, `lastSeq: 6872+` on 2026-12-25) |
-| WebSocket Hub, Room Isolation & Zero-Gap Replay | Verified / Completed | Backpressure-aware replay + live buffer drain verified in local tests and prod |
-| 50-Client Production WS Latency (`< 1s` all deliveries) | Partial | `150/150` received, `0` missed/dup/out-of-order; 1 of 3 balls (`seq 6918`) spiked to `3.76–4.07s` on Render free tier |
-| Over Predictions (`0-5`, `6-10`, `11+`) & Exact-Once Scoring | Verified / Completed | Atomic lock on first ball of over; `10 / 3 / 0` pts scoring; unique DB index |
-| Live Ranked Leaderboard | Verified / Completed | Public, test records excluded, competition ranking (`1, 1, 3`) |
-| Fan Chat (`5/10s` accepted, `12/30s` attempts) | Verified / Completed | XSS-safe plain text, paginated history, room-isolated WS broadcast |
-| Two-Layer AI Moderation (Fail-Closed HTTP `503`) | Verified / Completed | Layer 1 deterministic + Layer 2 AI JSON classifier; unit-tested & prod-configured via Groq |
-| Grounded AI Commentary (`ai` / `reused` / `fallback` labels) | Verified / Completed | Batched async queue + strict hallucination validator; live Groq batch confirmed (`aiBatches: 1, aiLines: 6`) |
-| Ask the Match Grounded Q&A | Verified / Completed | Intent whitelist + deterministic MongoDB stats; live browser test returned Groq-classified score |
-| AI Innings Summary (3 factual highlights) | Verified / Completed | Persisted once per unique `inningsId`; verified live in browser (`Innings 1 Summary — India`) |
-| Auth & RBAC (`fan` / `admin`) | Verified / Completed | HS256 JWT Bearer, bcrypt (`12` rounds), timing-safe login, IP rate limit (`15/60s`), public signup forced to `fan` |
-| Dedicated Reviewer `fan` & `admin` Credentials in README | Not Verified | Not committed to public Git (see [Security Assessment](#reviewer-test-accounts--security-assessment)) |
+| Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`cycleNumber: 28–30`, `lastSeq: 7250+` on 2026-12-25) |
+| WebSocket Hub, Room Isolation & Zero-Gap Replay | Verified / Completed | Backpressure-aware replay + live buffer drain verified (`52/52` replay in prod) |
+| 50-Client Production WS Latency (`< 1s` all deliveries) | **FAIL** (Infra / Transport) | 60-ball test (`3000` expected): `2977` received, `23` missed, `0` dup/out-of-order, `1327/2977` >1s; root cause is Cloudflare→Render transport stalls (even `GET /api/health` spiked to `4005ms`) + `705ms` Atlas tx RTT |
+| Over Predictions (`0-5`, `6-10`, `11+`) & Exact-Once Scoring | Verified / Completed | Tested live in prod (`cycle-30-inn-1` over `9`: predicted `6-10`, actual `2` (`0-5`), auto-scored `3` pts) |
+| Live Ranked Leaderboard | Verified / Completed | Verified live in prod (`4` players; `QA Reviewer Fan` ranked `#2` with `3` pts) |
+| Fan Chat (`5/10s` accepted, `12/30s` attempts) | Verified / Completed | Clean message accepted (`201`) and persisted in prod chat history |
+| Two-Layer AI Moderation (Fail-Closed HTTP `503`) | Verified / Completed | Verified live in prod: clean message (`201`), abusive Layer 1 message rejected (`422 MODERATION_REJECTED`, absent from history) |
+| Grounded AI Commentary (`ai` / `reused` / `fallback` labels) | Verified / Completed | Real Groq-generated lines confirmed in prod (`seq 6798–6803`, `provider: "groq"`, `status: "completed"`); `aiBatches: 1, aiLines: 6` per `96 min` window |
+| Ask the Match Grounded Q&A | Verified / Completed | Verified live in browser (`Groq Classifier`) and API (`top_scorer` → Virat Kohli `38` off `24`) |
+| AI Innings Summary (3 factual highlights) | Verified / Completed | Real Groq AI summaries confirmed in prod (`cycle-29-inn-1`, `cycle-28-inn-1`) |
+| Auth & RBAC (`fan` / `admin`) | Verified / Completed | Verified live in prod: signup role escalation blocked (`role: "fan"`), `/auth/me` (`200`), fan→`/simulate` (`403`), fan→`/admin/status` (`403`) |
+| Dedicated Reviewer `fan` & `admin` Credentials in README | Not Verified | Public signup & QA fan account verified; **no production admin credentials created/committed** without owner approval |
 | Exact Assignment Contract Parity (endpoints/events/AI tools) | Not Verified | Original assignment prompt document not present in repository for side-by-side comparison |
 | Credential Rotation Confirmation (post-exposure) | Not Verified | Clean Git scan alone cannot confirm dashboard key rotation; requires manual owner verification |
 
@@ -529,41 +529,65 @@ npm run build
 
 ### Local Test & Build Results (Verified 2026-12-25)
 
-- **Backend Test Suite (`npm test`):** `88 / 88` passed across `17` suites (`0` failed, `0` cancelled, `0` skipped, `6.55s`).
-- **Local 50-Client WebSocket Test (inside `websocket.test.js`):** `50 clients × 5 balls (250 deliveries)` → `min=6ms`, `avg=20.97ms`, `p95=34ms`, `max=37ms`, `0` duplicates.
+- **Backend Test Suite (`npm test`):** `88 / 88` passed across `17` suites (`0` failed, `0` cancelled, `0` skipped, `5.54s` after adding lightweight server-side timing instrumentation in `cricketSimulator.js`, `wsServer.js`, and `healthController.js`).
+- **Local 50-Client WebSocket Test (inside `websocket.test.js`):** `50 clients × 5 balls (250 deliveries)` → `min=5ms`, `avg=14.15ms`, `p95=21ms`, `max=22ms`, `0` duplicates.
 - **Frontend Production Build (`vite v8.4.5`):** `130` modules transformed, built in `630ms`:
   - `dist/index.html`: `2.04 kB │ gzip: 0.86 kB`
   - `dist/assets/index-B3FGJsJO.css`: `58.05 kB │ gzip: 10.76 kB`
   - `dist/assets/index-CJas2Gow.js`: `462.04 kB │ gzip: 134.74 kB`
 
-### Production 50-Client WebSocket Benchmark (Separate from Local Tests)
+### Production 50-Client WebSocket Benchmark — 60 Consecutive Balls (3,000 Expected)
 
-Executed on **`2026-12-25T04:50:59.514Z`** against live Render WebSocket (`wss://krikbuzz-live-w07t.onrender.com/ws?matchId=demo&since=6915`), after waiting for all `50 / 50` clients to emit `replay_complete` (`10024ms` connect/ready time) and calibrating server/local clock offset with 5 sequential quiet JSON pings (`RTT: 307–310ms`, `median offset (server − local): -2032.5ms`):
+Executed on **`2026-12-25T05:07:41.368Z`** against live Render WebSocket (`wss://krikbuzz-live-w07t.onrender.com/ws?matchId=demo&since=7151`). All `50 / 50` clients connected and emitted `replay_complete` in `3340ms`. Clock offset stayed stable throughout the 5-minute run (`initial: -1990.0ms`, `end: -1987.5ms`, drift `2.5ms`; `16` ping RTT samples: `min=281ms`, `p50=283ms`, `avg=441.56ms`, `max=2150ms`).
 
-| Metric | Calibrated One-Way Latency | Fan-Out Spread (1st → Nth client) |
+#### Delivery Totals
+- **Measured Range:** `60` consecutive deliveries (`seq 7152–7211`)
+- **Expected Deliveries:** `3000`
+- **Received Deliveries:** `2977`
+- **Missed Events:** `23` (`1` client disconnected mid-run; `disconnectEvents: 2` total)
+- **Duplicate Events:** `0`
+- **Out-of-Order Events:** `0`
+- **Client Errors:** `0`
+- **Average Payload Size:** `2937.8 bytes` per `ball` frame (includes full `match` snapshot)
+- **Reconnect Replay (`since=7201`):** `52 / 52` balls (`seq 7202–7253`) in `5868ms`, strictly increasing, `replay_complete: true`
+
+#### Separated Pipeline Latency Breakdown
+
+| Stage | Min | Avg | P50 | P95 | P99 | Max | `> 1000 ms` |
+|---|---|---|---|---|---|---|---|
+| **Simulation Scheduling Interval** (`ball[n].timestamp - ball[n-1].timestamp`) | `2986 ms` | `3000.15 ms` | `3000 ms` | `3005 ms` | `3013 ms` | `3013 ms` | *(jitter max: `13 ms`)* |
+| **MongoDB Transaction & Commit** (`emittedAt - ball.timestamp`) | `702 ms` | `705.23 ms` | `705 ms` | `707 ms` | `717 ms` | `717 ms` | `0 / 60` |
+| **WS Delivery Latency** (calibrated one-way, post-commit) | `134 ms` | `41220.41 ms` | `232 ms` | `131090 ms` | `139590 ms` | `149191 ms` | **`1327 / 2977`** |
+| **Total Pipeline** (`ball.timestamp` → client) | `836 ms` | `41925.64 ms` | `936 ms` | `131796 ms` | `140293 ms` | `149896 ms` | **`1328 / 2977`** |
+| **Fan-Out Spread** (1st → Nth client) | `0 ms` | `4396.08 ms` | `13 ms` | `10720 ms` | `136445 ms` | `144746 ms` | `1142 / 2977` |
+
+#### Root-Cause Diagnosis (Verified via Single-Client + HTTP Control Probe)
+- **NOT the cause:**
+  - *Simulator scheduling:* Exact `3000.15ms` average (`±14ms` max jitter across all 60 balls — even during the 149-second client stall!).
+  - *MongoDB transaction retries / lock contention:* Tightly flat `702–717ms` on every single ball (`0` retries).
+  - *Clock drift:* Only `2.5ms` drift across the entire 5-minute test.
+  - *AI commentary queue blocking:* Runs asynchronously post-commit (`handleBallCreated` broadcasts synchronously before AI/prediction listeners).
+- **Primary root cause of `> 1s` spikes (FAIL):** **Network / Cloudflare `DEL` → Render US origin transport stalls.** A control probe with **only 1 WebSocket client** and parallel `GET /api/health` requests (which return 15 bytes `{"status":"ok"}` with zero DB/WS/AI) recorded `GET /api/health` latencies of **`4005ms`**, **`1057ms`**, `299ms`, `297ms`, **`3743ms`**, and `705ms` — proving multi-second stalls occur on the hosting/network path itself. In the 60-ball run, balls `seq 7157–7158` flushed together (`5.6s / 2.6s`) and balls `seq 7187–7211` buffered behind a ~`149s` transport stall before flushing in a burst across all `49` remaining clients while the server kept ticking every `3000ms`.
+- **Secondary factor (`~705ms` baseline DB RTT):** Every MongoDB transaction takes `~705ms` due to cross-region Render ↔ Atlas round-trips, consuming ~70% of a 1-second *start-to-client* budget before `ws.send()` runs. On healthy balls, post-commit WS delivery alone is `~134–160ms` (with `19–21ms` fan-out spread).
+- **Lightweight instrumentation added:** `cricketSimulator.js` (`getTimingStats()`), `wsServer.js` (`getBroadcastStats()`), and `healthController.js` (`performance` object on `/api/health/details` with `eventLoopDelayMs`, `memoryMb`, `simulator`, `websocket`) — pending deployment to Render so server-side metrics are observable in production.
+
+*(Historical shorter runs kept for transparency: `2026-12-24` across `seq 6422–6424` recorded `150/150`, `avg ≈ 198ms`, `max ≈ 491ms`, `0` >1s; `2026-12-25` 3-ball run across `seq 6916–6918` recorded `150/150`, `50/150` >1s due to a `3.76–4.07s` spike on `seq 6918`.)*
+
+### Authenticated Production Flow Verification (2026-12-25)
+
+Tested live against `https://krikbuzz-live-w07t.onrender.com` using a dedicated test `fan` account (`reviewer.fan.1798175433265@example.com`, password generated in memory and never committed):
+
+| Check | Result | Observed Output |
 |---|---|---|
-| **Expected Deliveries** | `150` (`50 clients × 3 live balls: seq 6916–6918`) | `150` |
-| **Received Deliveries** | `150` | `150` |
-| **Missed Events** | `0` | `0` |
-| **Duplicate Events** | `0` | `0` |
-| **Out-of-Order Events** | `0` | `0` |
-| **Client Errors** | `0` | `0` |
-| **Minimum Latency** | `117 ms` | `0 ms` |
-| **Average Latency** | `1395.86 ms` | `49.19 ms` |
-| **P95 Latency** | `3938 ms` | `182 ms` |
-| **P99 Latency** | `3973 ms` | `217 ms` |
-| **Maximum Latency** | `4066 ms` | `310 ms` |
-| **Deliveries Exceeding 1 Second (`> 1000 ms`)** | **`50 / 150`** (`33.3%`) | `0 / 150` (`0%`) |
-
-**Per-Ball Breakdown:**
-- `seq 6916`: `50/50` received · spread `0–16ms` · calibrated one-way `117–133ms` (avg `123.7ms`)
-- `seq 6917`: `50/50` received · spread `0–3ms` · calibrated one-way `167–170ms` (avg `168.9ms`)
-- `seq 6918`: `50/50` received · spread `0–310ms` · calibrated one-way `3756–4066ms` (avg `3895.0ms`; server `emittedAt` interval jumped from `3004ms` to `3758ms`, indicating a transient host CPU/GC/network stall on Render free tier rather than broadcast fan-out congestion)
-
-**Production Reconnect Replay Verification:**
-- `since=6913` → replayed `9 / 9` balls (`seq 6914–6922`), strictly increasing, zero gaps, `replay_complete: true`.
-
-*(Historical comparison: an earlier run on `2026-12-24` across `seq 6422–6424` delivered `150/150` with `avg ≈ 198ms`, `p95 ≈ 235ms`, `max ≈ 491ms`, and `0` deliveries exceeding `1s`. Both results are reported transparently to reflect intermittent shared-host latency spikes.)*
+| `POST /api/auth/signup` (injected `role: "admin"`) | **PASS** | `201` — server forced `role: "fan"`, issued JWT |
+| `POST /api/auth/login` & `GET /api/auth/me` | **PASS** | `200` — verified JWT and account identity |
+| RBAC: fan → `POST /api/matches/demo/simulate` | **PASS** | `403 FORBIDDEN` |
+| RBAC: fan → `GET /api/matches/demo/admin/status` | **PASS** | `403 FORBIDDEN` |
+| `POST /api/matches/demo/chat` (clean message) | **PASS** | `201` — accepted (passed Layer 1 + Groq Layer 2 moderation) |
+| `POST /api/matches/demo/chat` (abusive test word) | **PASS** | `422 MODERATION_REJECTED` (`"Contains abusive language."`); absent from chat history |
+| `POST /api/matches/demo/ask` (`"Who is the top scorer?"`) | **PASS** | `200` — `intent: top_scorer`, exact MongoDB-computed answer |
+| Prediction submit → auto-score → leaderboard | **PASS** | `201` (`cycle-30-inn-1`, over `9`, bucket `6-10`) → auto-scored `actualRuns: 2` (`0-5`), `points: 3` → leaderboard ranked `#2` (`4` players) |
+| Live AI commentary & innings summaries | **PASS** | Confirmed genuine Groq-generated ball commentary (`seq 6798–6803`, `provider: "groq"`) and summaries (`cycle-29-inn-1`, `cycle-28-inn-1`). Note: `cachedTemplates` was `0` after the first batch because strict template extraction skipped those 6 phrasings; remaining deliveries fell back cleanly (`fallback`) while throttled (`96 min` interval). |
 
 ---
 

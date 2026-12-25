@@ -68,6 +68,9 @@ export function extractGroundedTemplate(text, ball) {
 
   // First-ball phrasing cannot be generalized to other deliveries
   if (/\bfirst\s+ball\b/i.test(text)) return null;
+  if (ball.isWicket && /\b(?:without\s+scoring|without\s+a\s+run|scoreless|failed\s+to\s+score|fails\s+to\s+score|for\s+(?:zero|0|nil|naught|nothing))\b/i.test(text)) {
+    return null;
+  }
 
   let template = text;
   // Replace compound tokens; prefer {{OVER_BALL}} when over.ball matches overs
@@ -277,6 +280,20 @@ export function validateCommentary(rawText, ball, allPlayers = ALL_KNOWN_PLAYERS
     return { valid: false, reason: "Commentary incorrectly references the first ball." };
   }
 
+  // Reject ambiguous dismissal phrases that imply the batter scored zero in the innings
+  if (
+    ball.isWicket &&
+    /\b(?:without\s+(?:scoring|a\s+run|adding\s+a\s+run)|scoreless|failed\s+to\s+score|fails\s+to\s+score|for\s+(?:zero|0|nil|naught|nothing))\b/i.test(
+      cleaned
+    )
+  ) {
+    return {
+      valid: false,
+      reason:
+        "Commentary ambiguously implies the batter was dismissed without scoring in the innings.",
+    };
+  }
+
   // Ensure no uninvolved player name is hallucinated
   const allowedPlayers = new Set(
     [ball.batter, ball.scoreboard?.striker, ball.scoreboard?.nonStriker]
@@ -410,7 +427,7 @@ export async function generateBatchedGroundedCommentary(
         {
           role: "system",
           content:
-            'You are a concise cricket scoreboard commentator. For EACH delivery in the input array, write EXACTLY ONE grounded sentence (max 20 words) using ONLY that delivery\'s JSON facts. NEVER say "lead by", "trail by", "won by", "duck", shot directions, bowling speeds, dismissal types, fielding positions, or any unverified player or number. Return valid JSON ONLY: {"items":[{"seq":<number>,"commentary":"<sentence>"}]}',
+            'You are a concise cricket scoreboard commentator. For EACH delivery in the input array, write EXACTLY ONE grounded sentence (max 20 words) using ONLY that delivery\'s JSON facts. On wicket deliveries, NEVER say "without scoring", "without a run", "for zero", "scoreless", or imply the batter scored zero overall (innings batter totals are not provided). NEVER say "lead by", "trail by", "won by", "duck", shot directions, bowling speeds, dismissal types, fielding positions, or any unverified player or number. Return valid JSON ONLY: {"items":[{"seq":<number>,"commentary":"<sentence>"}]}',
         },
         {
           role: "user",
@@ -490,7 +507,7 @@ export async function generateGroundedCommentary(
         {
           role: "system",
           content:
-            "You are a concise cricket scoreboard commentator. Write EXACTLY ONE sentence (max 20 words) describing ONLY the provided JSON facts. NEVER say 'lead by', 'trail by', 'won by', 'duck', shot directions, bowling speeds, dismissal types, fielding positions, or any player name or number not in the JSON.",
+            "You are a concise cricket scoreboard commentator. Write EXACTLY ONE sentence (max 20 words) describing ONLY the provided JSON facts. On wicket deliveries, NEVER say 'without scoring', 'without a run', 'for zero', 'scoreless', or imply the batter scored zero overall (innings batter totals are not provided). NEVER say 'lead by', 'trail by', 'won by', 'duck', shot directions, bowling speeds, dismissal types, fielding positions, or any player name or number not in the JSON.",
         },
         {
           role: "user",

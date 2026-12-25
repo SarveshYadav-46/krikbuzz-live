@@ -1,6 +1,31 @@
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { getDBName, getDBStatus, isAtlasURI } from "../config/db.js";
 import { getAiProviderManager } from "../services/aiProviderManager.js";
 import { commentaryQueue } from "../services/commentaryService.js";
+import cricketSimulator from "../services/cricketSimulator.js";
+import { getActiveWsBroadcastStats } from "../websocket/wsServer.js";
+
+const eventLoopHistogram = monitorEventLoopDelay({ resolution: 20 });
+eventLoopHistogram.enable();
+
+function getRuntimePerfSnapshot() {
+  const mem = process.memoryUsage();
+  return {
+    eventLoopDelayMs: {
+      mean: Number((eventLoopHistogram.mean / 1e6).toFixed(2)),
+      p95: Number((eventLoopHistogram.percentile(95) / 1e6).toFixed(2)),
+      p99: Number((eventLoopHistogram.percentile(99) / 1e6).toFixed(2)),
+      max: Number((eventLoopHistogram.max / 1e6).toFixed(2)),
+    },
+    memoryMb: {
+      rss: Number((mem.rss / 1048576).toFixed(1)),
+      heapUsed: Number((mem.heapUsed / 1048576).toFixed(1)),
+      heapTotal: Number((mem.heapTotal / 1048576).toFixed(1)),
+    },
+    simulator: cricketSimulator.getTimingStats(),
+    websocket: getActiveWsBroadcastStats(),
+  };
+}
 
 /**
  * GET /api/health
@@ -31,6 +56,7 @@ export const getHealthDetails = (_req, res) => {
       quota: aiQuota,
       commentaryQueue: commentaryQueue.getStats(),
     },
+    performance: getRuntimePerfSnapshot(),
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
   });

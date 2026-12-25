@@ -63,6 +63,49 @@ export class CricketSimulator {
     this.instanceId = instanceId;
     this.timer = null;
     this.isProcessing = false;
+    this.lastTickStartMs = null;
+    this.timingHistory = [];
+  }
+
+  getTimingStats() {
+    const entries = this.timingHistory;
+    if (entries.length === 0) {
+      return {
+        sampleCount: 0,
+        last: null,
+        txDurationMs: null,
+        tickIntervalMs: null,
+        eventBusEmitMs: null,
+        retriedCount: 0,
+      };
+    }
+
+    const summarize = (vals) => {
+      if (!vals.length) return null;
+      const sorted = [...vals].sort((a, b) => a - b);
+      const avg = vals.reduce((acc, v) => acc + v, 0) / vals.length;
+      const pct = (p) => sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+      return {
+        min: Number(sorted[0].toFixed(2)),
+        avg: Number(avg.toFixed(2)),
+        p95: Number(pct(95).toFixed(2)),
+        max: Number(sorted[sorted.length - 1].toFixed(2)),
+      };
+    };
+
+    const txVals = entries.map((e) => e.txDurationMs);
+    const intervalVals = entries.map((e) => e.tickIntervalMs).filter((v) => v !== null);
+    const emitVals = entries.map((e) => e.eventBusEmitMs).filter((v) => v !== null);
+    const retriedCount = entries.filter((e) => e.txAttempts > 1 || e.commitAttempts > 1).length;
+
+    return {
+      sampleCount: entries.length,
+      last: entries[entries.length - 1],
+      txDurationMs: summarize(txVals),
+      tickIntervalMs: summarize(intervalVals),
+      eventBusEmitMs: summarize(emitVals),
+      retriedCount,
+    };
   }
 
   /**
@@ -108,10 +151,16 @@ export class CricketSimulator {
     }
 
     this.isProcessing = true;
+    const tickStartMs = Date.now();
+    const tickIntervalMs = this.lastTickStartMs !== null ? tickStartMs - this.lastTickStartMs : null;
+    this.lastTickStartMs = tickStartMs;
+    const txStartHr = process.hrtime.bigint();
     let committedPayload = null;
+    let txAttempts = 1;
+    let commitAttempts = 1;
 
     try {
-      const { result } = await runWithTransactionRetry(
+      const txOutcome = await runWithTransactionRetry(
         () => mongoose.startSession(),
         async (session) => {
           let matchDoc = await Match.findOne({ matchId: this.matchId }).session(session);
@@ -201,7 +250,9 @@ export class CricketSimulator {
         }
       );
 
-      committedPayload = result;
+      committedPayload = txOutcome.result;
+      txAttempts = txOutcome.attempts ?? 1;
+      commitAttempts = txOutcome.commitAttempts ?? 1;
     } catch (error) {
       if (error?.code === 11000) {
         console.warn(
@@ -220,13 +271,30 @@ export class CricketSimulator {
       this.isProcessing = false;
     }
 
+    const txDurationMs = Number(process.hrtime.bigint() - txStartHr) / 1e6;
+
     // Emit internal events strictly after transaction commit (ready for Part 3 WebSockets)
     if (committedPayload) {
+      const emitStartHr = process.hrtime.bigint();
       eventBus.emit(EVENTS.BALL_CREATED, committedPayload);
       if (committedPayload.transition === "innings_changed") {
         eventBus.emit(EVENTS.INNINGS_CHANGED, committedPayload);
       } else if (committedPayload.transition === "match_cycled") {
         eventBus.emit(EVENTS.MATCH_CYCLED, committedPayload);
+      }
+      const eventBusEmitMs = Number(process.hrtime.bigint() - emitStartHr) / 1e6;
+
+      this.timingHistory.push({
+        seq: committedPayload.ball?.seq ?? null,
+        tickIntervalMs,
+        txDurationMs: Number(txDurationMs.toFixed(2)),
+        txAttempts,
+        commitAttempts,
+        eventBusEmitMs: Number(eventBusEmitMs.toFixed(2)),
+        committedAt: new Date().toISOString(),
+      });
+      if (this.timingHistory.length > 60) {
+        this.timingHistory.shift();
       }
     }
 

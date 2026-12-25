@@ -84,6 +84,49 @@ describe("Part 7 AI Reliability, Priority Queue & Innings Summary Tests", () => 
       ).valid,
       true
     );
+
+    const wicketBall = {
+      ...ball,
+      seq: 16,
+      over: 11,
+      ball: 2,
+      batter: "Shubman Gill",
+      runs: 0,
+      batterRuns: 0,
+      isWicket: true,
+      scoreboard: {
+        ...ball.scoreboard,
+        totalRuns: 104,
+        wickets: 3,
+        legalBalls: 68,
+        overs: "11.2",
+        battingTeam: "India",
+        bowlingTeam: "Australia",
+        striker: "KL Rahul",
+        nonStriker: "Suryakumar Yadav",
+      },
+    };
+    assert.equal(
+      validateCommentary(
+        "Shubman Gill is dismissed without scoring, reducing India to 104/3.",
+        wicketBall
+      ).valid,
+      false
+    );
+    assert.equal(
+      validateCommentary(
+        "Shubman Gill is out for zero as India move to 104/3.",
+        wicketBall
+      ).valid,
+      false
+    );
+    assert.equal(
+      validateCommentary(
+        "Wicket! Shubman Gill is dismissed on 11.2, leaving India at 104/3.",
+        wicketBall
+      ).valid,
+      true
+    );
   });
 
   it("schedules high-priority moderation/ask calls ahead of low-priority commentary", async () => {
