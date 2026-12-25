@@ -217,3 +217,19 @@ export function MicIcon(props) {
     </BaseIcon>
   );
 }
+
+export function ChevronUpIcon(props) {
+  return (
+    <BaseIcon {...props}>
+      <polyline points="18 15 12 9 6 15" />
+    </BaseIcon>
+  );
+}
+
+export function ChevronDownIcon(props) {
+  return (
+    <BaseIcon {...props}>
+      <polyline points="6 9 12 15 18 9" />
+    </BaseIcon>
+  );
+}

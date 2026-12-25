@@ -32,7 +32,7 @@ The backend uses an `AiProviderManager` (`backend/src/services/aiProviderManager
 ### 3.1 Ball-by-Ball AI Commentary (`commentaryService.js`)
 - **Purpose:** Generate concise, factual commentary for simulated deliveries without blocking the 3-second simulator loop.
 - **Prompt & Grounding:** Supplies structured delivery facts (`batter`, `over.ball`, `runs`, `extraType`, `isWicket`, `scoreboard` snapshot) and forbids inventing shots, speeds, dismissals, fielding positions, or milestones.
-- **Hallucination Prevention:** Post-generation regex & numeric allow-list validator (`FORBIDDEN_HALLUCINATION_PATTERNS`) rejects unverified shots (`cover drive`, `yorker`, etc.), speeds (`km/h`, `mph`), dismissal types (`lbw`, `bowled`, `run out`), fielding positions, milestones (`duck`, `fifty`, `century`), lead/trail phrases, uninvolved players, wrong `first ball` references, and unverified numbers.
+- **Hallucination Prevention:** Post-generation regex & numeric allow-list validator (`FORBIDDEN_HALLUCINATION_PATTERNS`) rejects unverified shots (`cover drive`, `yorker`, etc.), speeds (`km/h`, `mph`), dismissal types (`lbw`, `bowled`, `run out`), fielding positions, milestones (`duck`, `fifty`, `century`), lead/trail phrases, ambiguous wicket phrases implying zero innings runs (`without scoring`, `for zero`, `scoreless`), uninvolved players, wrong `first ball` references, and unverified numbers.
 - **Fallback Mechanism:** Invalid, failed, deferred, or throttled deliveries emit either a validated reusable template (`commentarySource: "reused"`) or a deterministic factual template (`commentarySource: "fallback"`). The UI explicitly labels `AI Commentary` vs `Reused` vs `Fallback`.
 
 ### 3.2 Grounded Match Q&A — Ask the Match (`askService.js`)
@@ -81,5 +81,5 @@ Default per-provider daily budget (`backend/src/config/aiConfig.js`), tuned for 
   - `multiProvider.test.js` — Gemini payload mapping, `@google/genai` SDK contract, key redaction, Gemini -> Groq failover and recovery.
   - `part7.test.js` — Blocking lead/margin/duck/first-ball hallucinations, priority queue ordering, 3-highlight innings summaries, low-quota commentary deferral.
   - `quotaStrategy.test.js` — Header parsing, daily budgets, 429 cooldowns, circuit breaker, template reuse, `/api/health/details` redaction.
-- **Latest verified run (2026-12-24):** `88 / 88` tests passed across `17` suites (`0` failed).
+- **Latest verified run (2026-12-25):** `95 / 95` tests passed across `18` suites (`0` failed), including ambiguous wicket-commentary rejection and bowling T20 rule regression tests.
 - Manual human inspection is still recommended for live end-to-end verification of `GEMINI_API_KEY` + `GEMINI_MODEL` if Gemini primary routing is desired in production.

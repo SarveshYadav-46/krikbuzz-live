@@ -56,7 +56,10 @@ All live-match UI features below are implemented in the current repository and d
 
 - **Global Day/Night Theme:** `ThemeContext.jsx`, `useTheme.js`, and `ThemeToggle.jsx` toggle between dark (`data-theme="dark"`, `.dark` class, `theme-color: #060B16`) and light (`data-theme="light"`, `theme-color: #F1F5F9`) modes with an inline no-flash script in `frontend/index.html`.
 - **Persistent Theme Preference:** Theme choice is saved in `localStorage` under `krikbuzz-theme`, falls back to `prefers-color-scheme: light` (or dark default), and synchronizes across open tabs via the browser `storage` event.
-- **Compact Sticky Scoreboard:** `CompactScoreboard.jsx` pins live team scores, wickets, overs, current batters (`striker*`, `nonStriker`), CRR, RRR/target in innings 2, the last 10 deliveries, and connection status (`Live`, `Reconnecting`, `Cached (Offline)`, or `Disconnected`).
+- **Compact Sticky Scoreboard:** `CompactScoreboard.jsx` pins live team scores, wickets, overs, current batters (`striker*`, `nonStriker`), CRR, RRR/target in innings 2 only, opponent summary, and connection status (`Live`, `Reconnecting`, `Cached (Offline)`, or `Disconnected`). The separate Recent Balls row was removed to give maximum vertical space to commentary.
+- **Current Bowler & Over Indicators:** `CurrentBatters.jsx` keeps the batting pair + striker highlighting and displays the active bowler name/team on the left with the current over's delivery indicators on the right (6 legal-ball slots with dashed placeholders, extra `Wd`/`Nb` circles without consuming legal slots, actual `{over}.{ball}` labels below each circle, auto-reset per over/innings/cycle).
+- **Expanded Ball-by-Ball Commentary:** On the Live Match tab, the Quick Prediction card was removed (preserved in the dedicated **Over Predictions** section) so `CommentaryPanel.jsx` fills the remaining vertical space (`min-h-[260px] flex-1`) with independent scrolling, newest deliveries first, color-coded outcome pills, sequence numbers, and honest `AI` / `Reused` / `Fallback` labels.
+- **Collapsible Full Scorecard:** Inside the **Full Scorecard** tab, an **Innings 1 / Innings 2 selector** sits above both **Full Batting Scorecard** (`BattingTable.jsx`) and **Full Bowling Scorecard** (`BowlingTable.jsx`, displaying `O`, `M`, `R`, `W`, `ECON`, plus `wd`/`nb`). Both accordions default to expanded, toggle independently with chevron-up/down icons and smooth CSS Grid transitions, highlight active batter/bowler, label partial legacy bowling innings honestly, and preserve expand/collapse state across live WebSocket updates.
 - **Collapsible Navigation:** `DashboardSidebar.jsx` provides a desktop-expandable sidebar (`200px` expanded ↔ `64px` icon rail collapsed, persisted in `localStorage` under `krikbuzz-sidebar-collapsed`) switching between `Live Match`, `Full Scorecard`, `Over Predictions`, `Leaderboard`, `Prediction History`, and `AI Innings Summary`.
 - **Right-Side Live Chat:** `ChatSidebar.jsx` pins a `320px` live fan chat panel on desktop viewports (`>= 1200px`) and renders an overlay drawer below `1200px` (dismissible with `Escape`), tracking unread messages when closed.
 - **Floating AI Assistant:** `AIAssistantDrawer.jsx` renders a floating `Ask AI` trigger (positioned above mobile bottom nav and shifted left when the desktop chat sidebar is open) that opens a slide-over drawer hosting `AskMatch` grounded in MongoDB stats.
@@ -74,7 +77,10 @@ All live-match UI features below are implemented in the current repository and d
 
 | Feature | Status | Notes |
 |---|---|---|
-| Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`cycleNumber: 28–30`, `lastSeq: 7250+` on 2026-12-25) |
+| Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`lastSeq: 8813+`, `0` seq gaps across 153 checked balls) |
+| Batting & Bowling Statistics (T20 4-over cap, maidens, run-outs) | Verified / Completed | Full `bowlingStats`, `firstInningsBattingStats`, `firstInningsBowlingStats`, legacy partial-innings labeling, 7 regression tests |
+| Live Match Over Indicators & Full-Height Commentary | Verified / Completed | 6 legal slots + extra `Wd`/`Nb` circles + `{over}.{ball}` labels; Quick Prediction removed from Live Match only |
+| Collapsible Full Scorecard (Innings 1/2, Batting + Bowling) | Verified / Completed | Independent chevron accordions, both expanded by default, state preserved on WS updates |
 | WebSocket Hub, Room Isolation & Zero-Gap Replay | Verified / Completed | Backpressure-aware replay + live buffer drain verified (`52/52` replay in prod) |
 | 50-Client Production WS Latency (`< 1s` all deliveries) | **FAIL** (Infra / Transport) | Run 1 (`seq 7152–7211`): `2977/3000`, `23` missed, `1327/2977` >1s. Run 2 (`seq 7417–7476`): `3000/3000`, `0` missed/dup/out-of-order/disconnect, `avg=259.99ms`, `p95=252ms`, **`101/3000` >1s** (`seq 7431` spike). Server telemetry proved `peakBufferedBytes: 0` & `avgBroadcastMs: 2.75ms`; DB `txDurationMs: 946.78ms` (~`238.5ms`/RT to Atlas Mumbai) |
 | Over Predictions (`0-5`, `6-10`, `11+`) & Exact-Once Scoring | Verified / Completed | Tested live in prod (`cycle-30-inn-1` over `9`: predicted `6-10`, actual `2` (`0-5`), auto-scored `3` pts) |
@@ -209,6 +215,7 @@ cricket/
         │   ├── AskMatch.jsx
         │   ├── BallHistory.jsx
         │   ├── BattingTable.jsx
+        │   ├── BowlingTable.jsx
         │   ├── ChatInput.jsx
         │   ├── ChatMessage.jsx
         │   ├── FanChat.jsx
@@ -529,12 +536,12 @@ npm run build
 
 ### Local Test & Build Results (Verified 2026-12-25)
 
-- **Backend Test Suite (`npm test`):** `88 / 88` passed across `17` suites (`0` failed, `0` cancelled, `0` skipped, `5.54s` after adding lightweight server-side timing instrumentation in `cricketSimulator.js`, `wsServer.js`, and `healthController.js`).
-- **Local 50-Client WebSocket Test (inside `websocket.test.js`):** `50 clients × 5 balls (250 deliveries)` → `min=5ms`, `avg=14.15ms`, `p95=21ms`, `max=22ms`, `0` duplicates.
-- **Frontend Production Build (`vite v8.4.5`):** `130` modules transformed, built in `630ms`:
+- **Backend Test Suite (`npm test`):** `95 / 95` passed across `18` suites (`0` failed, `0` cancelled, `0` skipped, `5.77s`), including `7` new bowling statistics & T20 rule regression tests.
+- **Local 50-Client WebSocket Test (inside `websocket.test.js`):** `50 clients × 5 balls (250 deliveries)` → `min=6ms`, `avg=21.33ms`, `p95=34ms`, `max=37ms`, `0` duplicates.
+- **Frontend Production Build (`vite v8.4.5`):** `131` modules transformed, built in `461ms`:
   - `dist/index.html`: `2.04 kB │ gzip: 0.86 kB`
-  - `dist/assets/index-B3FGJsJO.css`: `58.05 kB │ gzip: 10.76 kB`
-  - `dist/assets/index-CJas2Gow.js`: `462.04 kB │ gzip: 134.74 kB`
+  - `dist/assets/index-gSrt7-uT.css`: `60.33 kB │ gzip: 11.08 kB`
+  - `dist/assets/index-Cyx5C_HV.js`: `471.68 kB │ gzip: 136.80 kB`
 
 ### Production 50-Client WebSocket Benchmark — 60 Consecutive Balls (3,000 Expected)
 

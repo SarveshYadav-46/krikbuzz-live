@@ -17,6 +17,7 @@ import ChatSidebar from "../components/dashboard/ChatSidebar";
 import AIAssistantDrawer from "../components/dashboard/AIAssistantDrawer";
 import MobileNavigation from "../components/dashboard/MobileNavigation";
 import BattingTable from "../components/BattingTable";
+import BowlingTable from "../components/BowlingTable";
 import PredictionCard from "../components/PredictionCard";
 import Leaderboard from "../components/Leaderboard";
 import PredictionHistory from "../components/PredictionHistory";
@@ -44,6 +45,9 @@ export default function LiveMatch() {
   const matchId = id || "demo";
 
   const [activeSection, setActiveSection] = useState("live");
+  const [selectedScorecardInnings, setSelectedScorecardInnings] = useState(null);
+  const [battingExpanded, setBattingExpanded] = useState(true);
+  const [bowlingExpanded, setBowlingExpanded] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(getInitialSidebarCollapsed);
   const [chatOpen, setChatOpen] = useState(getInitialChatOpen);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
@@ -299,40 +303,122 @@ export default function LiveMatch() {
           <div className="shrink-0">
             <CurrentBatters
               match={match}
+              balls={balls}
               onOpenScorecard={() => setActiveSection("scorecard")}
             />
           </div>
 
           <CommentaryPanel
             balls={balls}
-            className="min-h-[260px] flex-1 md:min-h-0"
+            className="flex-1"
           />
-
-          <div className="shrink-0">
-            <PredictionCard
-              windowData={predictions.windowData}
-              currentUser={predictions.currentUser}
-              isAuthenticated={isAuthenticated}
-              isAdmin={isAdmin}
-              loading={predictions.loading}
-              submitting={predictions.submitting}
-              error={predictions.error}
-              submitFeedback={predictions.submitFeedback}
-              lastResult={predictions.lastResult}
-              onSubmit={predictions.submit}
-              compact
-              onOpenFull={() => setActiveSection("predictions")}
-            />
-          </div>
         </div>
       );
     }
 
     if (activeSection === "scorecard") {
+      const liveInnings = match?.innings === 2 ? 2 : 1;
+      const hasFirstInningsSaved = Boolean(
+        match?.firstInningsSummary ||
+          (Array.isArray(match?.firstInningsBowlingStats) &&
+            match.firstInningsBowlingStats.length > 0) ||
+          (Array.isArray(match?.firstInningsBattingStats) &&
+            match.firstInningsBattingStats.length > 0)
+      );
+      const effectiveInnings =
+        selectedScorecardInnings === 1 && (liveInnings === 1 || hasFirstInningsSaved)
+          ? 1
+          : selectedScorecardInnings === 2 && liveInnings === 2
+          ? 2
+          : liveInnings;
+      const viewingLiveInnings = effectiveInnings === liveInnings;
+
+      const battingStatsView = viewingLiveInnings
+        ? match?.battingStats || []
+        : match?.firstInningsBattingStats || [];
+      const battingTeamView = viewingLiveInnings
+        ? match?.battingTeam
+        : match?.firstInningsSummary?.team || match?.bowlingTeam;
+      const scoreSummaryView = viewingLiveInnings
+        ? `${match?.totalRuns ?? 0}/${match?.wickets ?? 0} (${match?.overs ?? "0.0"} ov)`
+        : match?.firstInningsSummary
+        ? `${match.firstInningsSummary.runs}/${match.firstInningsSummary.wickets} (${match.firstInningsSummary.overs} ov)`
+        : "Completed";
+
+      const bowlingStatsView = viewingLiveInnings
+        ? match?.bowlingStats || []
+        : match?.firstInningsBowlingStats || [];
+      const bowlingTeamView = viewingLiveInnings
+        ? match?.bowlingTeam
+        : match?.battingTeam;
+
       return (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
           {offlineBanner}
-          <BattingTable match={match} />
+
+          {/* Innings selector */}
+          <div
+            role="tablist"
+            aria-label="Select innings scorecard"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {[1, 2].map((inn) => {
+              const isAvailable = inn === 1 || liveInnings === 2;
+              const isSelected = effectiveInnings === inn;
+              const isInnLive = inn === liveInnings;
+              return (
+                <button
+                  key={inn}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  disabled={!isAvailable}
+                  onClick={() => setSelectedScorecardInnings(inn)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    isSelected
+                      ? "border-kb-accent bg-[var(--kb-accent-soft)] text-kb-accent-text"
+                      : isAvailable
+                      ? "border-kb-border bg-kb-surface text-kb-muted hover:border-kb-accent/50 hover:text-kb-text"
+                      : "cursor-not-allowed border-kb-border bg-kb-inset text-kb-subtle opacity-60"
+                  }`}
+                >
+                  <span>Innings {inn}</span>
+                  {isInnLive && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  )}
+                  {!isAvailable && (
+                    <span className="text-[10px] font-medium">(Yet to bat)</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <BattingTable
+            match={match}
+            statsOverride={battingStatsView}
+            teamOverride={battingTeamView}
+            inningsOverride={effectiveInnings}
+            scoreSummaryOverride={scoreSummaryView}
+            isLiveInnings={viewingLiveInnings}
+            isExpanded={battingExpanded}
+            onToggleExpand={() => setBattingExpanded((prev) => !prev)}
+          />
+          <BowlingTable
+            stats={bowlingStatsView}
+            bowlingTeam={bowlingTeamView}
+            innings={effectiveInnings}
+            currentBowler={viewingLiveInnings ? match?.currentBowler : null}
+            isLiveInnings={viewingLiveInnings}
+            summaryText={scoreSummaryView}
+            inningsLegalBalls={
+              viewingLiveInnings
+                ? Number(match?.legalBalls ?? 0)
+                : match?.firstInningsSummary?.legalBalls ?? null
+            }
+            isExpanded={bowlingExpanded}
+            onToggleExpand={() => setBowlingExpanded((prev) => !prev)}
+          />
         </div>
       );
     }
@@ -417,7 +503,6 @@ export default function LiveMatch() {
         scoreboard={
           <CompactScoreboard
             match={match}
-            recentBalls={balls}
             isOffline={isOfflineMode}
             connectionStatus={connectionStatus}
           />

@@ -13,6 +13,7 @@ const scoreboardSnapshotSchema = new mongoose.Schema(
     inningsId: { type: String, required: true },
     striker: { type: String, required: true },
     nonStriker: { type: String, required: true },
+    currentBowler: { type: String, default: null, trim: true },
   },
   { _id: false }
 );
@@ -62,6 +63,16 @@ const ballSchema = new mongoose.Schema(
     batter: {
       type: String,
       required: true,
+      trim: true,
+    },
+    bowler: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    wicketType: {
+      type: String,
+      default: null,
       trim: true,
     },
     runs: {

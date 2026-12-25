@@ -14,6 +14,23 @@ const battingStatSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const bowlingStatSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    team: { type: String, required: true, trim: true },
+    legalBalls: { type: Number, required: true, default: 0, min: 0, max: 24 },
+    overs: { type: String, required: true, default: "0.0" },
+    maidens: { type: Number, required: true, default: 0, min: 0 },
+    runsConceded: { type: Number, required: true, default: 0, min: 0 },
+    wickets: { type: Number, required: true, default: 0, min: 0 },
+    economy: { type: Number, required: true, default: 0, min: 0 },
+    wides: { type: Number, required: true, default: 0, min: 0 },
+    noBalls: { type: Number, required: true, default: 0, min: 0 },
+    dots: { type: Number, required: true, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const inningsSummarySchema = new mongoose.Schema(
   {
     inningsId: { type: String, default: null },
@@ -133,6 +150,22 @@ const matchSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    currentBowler: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    currentOverRuns: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    currentOverLegalBalls: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 6,
+    },
     nextBatterIndex: {
       type: Number,
       required: true,
@@ -159,8 +192,20 @@ const matchSchema = new mongoose.Schema(
       type: inningsSummarySchema,
       default: null,
     },
+    firstInningsBattingStats: {
+      type: [battingStatSchema],
+      default: [],
+    },
+    firstInningsBowlingStats: {
+      type: [bowlingStatSchema],
+      default: [],
+    },
     battingStats: {
       type: [battingStatSchema],
+      default: [],
+    },
+    bowlingStats: {
+      type: [bowlingStatSchema],
       default: [],
     },
   },

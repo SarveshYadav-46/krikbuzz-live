@@ -3,6 +3,8 @@ export const TEAM_A = "India";
 export const TEAM_B = "Australia";
 export const MAX_OVERS = 20;
 export const BALLS_PER_OVER = 6;
+export const MAX_OVERS_PER_BOWLER = 4;
+export const MAX_LEGAL_BALLS_PER_BOWLER = MAX_OVERS_PER_BOWLER * BALLS_PER_OVER;
 export const MAX_LEGAL_BALLS = MAX_OVERS * BALLS_PER_OVER;
 export const MAX_WICKETS = 10;
 
@@ -32,6 +34,22 @@ export const AUSTRALIA_PLAYERS = [
   "Mitchell Starc",
   "Adam Zampa",
   "Josh Hazlewood",
+];
+
+export const INDIA_BOWLERS = [
+  "Jasprit Bumrah",
+  "Mohammed Siraj",
+  "Hardik Pandya",
+  "Axar Patel",
+  "Kuldeep Yadav",
+];
+
+export const AUSTRALIA_BOWLERS = [
+  "Mitchell Starc",
+  "Pat Cummins",
+  "Josh Hazlewood",
+  "Adam Zampa",
+  "Glenn Maxwell",
 ];
 
 /**
@@ -69,6 +87,95 @@ export function calculateStrikeRate(runs, balls) {
     return 0;
   }
   return Number(((runs / balls) * 100).toFixed(2));
+}
+
+export function calculateEconomy(runsConceded, legalBalls) {
+  if (!legalBalls || legalBalls <= 0) {
+    return 0;
+  }
+  return Number((runsConceded / (legalBalls / BALLS_PER_OVER)).toFixed(2));
+}
+
+export function getBowlersForTeam(teamName, matchState) {
+  const teamAName = matchState?.teamA || TEAM_A;
+  const teamBName = matchState?.teamB || TEAM_B;
+  const players = getPlayersForTeam(teamName, matchState);
+
+  if (teamName === teamAName && teamAName === TEAM_A) {
+    return INDIA_BOWLERS.filter((p) => players.includes(p));
+  }
+  if (teamName === teamBName && teamBName === TEAM_B) {
+    return AUSTRALIA_BOWLERS.filter((p) => players.includes(p));
+  }
+  // Custom team fallback: use up to 5 tail/all-round players (enough for 20 overs at 4 ov max)
+  return players.slice(-Math.min(5, players.length)).reverse();
+}
+
+function createEmptyBowlerStat(name, team) {
+  return {
+    name,
+    team,
+    legalBalls: 0,
+    overs: "0.0",
+    maidens: 0,
+    runsConceded: 0,
+    wickets: 0,
+    economy: 0,
+    wides: 0,
+    noBalls: 0,
+    dots: 0,
+  };
+}
+
+function ensureBowlerStat(bowlingStats, bowlerName, team) {
+  let idx = bowlingStats.findIndex((b) => b.name === bowlerName);
+  if (idx === -1) {
+    bowlingStats.push(createEmptyBowlerStat(bowlerName, team));
+    idx = bowlingStats.length - 1;
+  }
+  return bowlingStats[idx];
+}
+
+/**
+ * Selects the next eligible bowler respecting T20 rules:
+ * - Cannot exceed 4 overs (24 legal balls) per innings
+ * - Cannot bowl consecutive overs (when another eligible bowler is available)
+ * - Balances workload deterministically across the attack (fewest legal balls, then attack order)
+ */
+export function pickNextBowler(
+  bowlingStats = [],
+  previousBowler = null,
+  bowlingTeam = TEAM_B,
+  matchState = null
+) {
+  const pool = getBowlersForTeam(bowlingTeam, matchState);
+  if (pool.length === 0) return previousBowler || null;
+
+  const ballsByName = new Map();
+  for (const s of bowlingStats) {
+    ballsByName.set(s.name, Number(s.legalBalls) || 0);
+  }
+
+  const underCap = pool.filter(
+    (name) => (ballsByName.get(name) || 0) < MAX_LEGAL_BALLS_PER_BOWLER
+  );
+  if (underCap.length === 0) {
+    return null;
+  }
+
+  const nonConsecutive = underCap.filter((name) => name !== previousBowler);
+  const candidates = nonConsecutive.length > 0 ? nonConsecutive : underCap;
+
+  let chosen = candidates[0];
+  let minBalls = ballsByName.get(chosen) || 0;
+  for (const name of candidates.slice(1)) {
+    const b = ballsByName.get(name) || 0;
+    if (b < minBalls) {
+      chosen = name;
+      minBalls = b;
+    }
+  }
+  return chosen;
 }
 
 export function makeInningsId(cycleNumber, innings) {
@@ -142,15 +249,22 @@ export function createInitialMatchState({
     runRate: 0,
     striker: teamAPlayers[0],
     nonStriker: teamAPlayers[1],
+    currentBowler: pickNextBowler([], null, teamB, { teamA, teamB, teamAPlayers, teamBPlayers }),
+    currentOverRuns: 0,
+    currentOverLegalBalls: 0,
     nextBatterIndex: 2,
     lastSeq,
     target: null,
     firstInningsSummary: null,
+    firstInningsBattingStats: [],
+    firstInningsBowlingStats: [],
     battingStats: buildInitialBattingStats(teamAPlayers, teamA),
+    bowlingStats: [],
   };
 }
 
-function describeDelivery({ extraType, isWicket, runs, batter }) {
+function describeDelivery({ extraType, isWicket, wicketType, runs, batter }) {
+  if (isWicket && wicketType === "run-out") return `WICKET! ${batter} is run out.`;
   if (isWicket) return `WICKET! ${batter} is out.`;
   if (extraType === "wide") return "Wide ball (+1 extra).";
   if (extraType === "no-ball") return "No-ball (+1 extra).";
@@ -168,15 +282,30 @@ function describeDelivery({ extraType, isWicket, runs, batter }) {
 export function applyDelivery(matchState, outcome, timestamp = new Date()) {
   const battingPlayers = getPlayersForTeam(matchState.battingTeam, matchState);
   const battingStats = (matchState.battingStats || []).map((stat) => ({ ...stat }));
+  const bowlingStats = (matchState.bowlingStats || []).map((stat) => ({ ...stat }));
 
   const extraType = outcome.extraType || "none";
   const isWicket = outcome.type === "wicket";
-  const isLegal = extraType === "none";
-  const batterRuns = isLegal && !isWicket ? outcome.runs : 0;
-  const totalDeliveryRuns = isWicket ? 0 : outcome.runs;
+  const wicketType = isWicket ? outcome.wicketType || null : null;
+  const isRunOut = isWicket && wicketType === "run-out";
+  const isWideOrNoBall = extraType === "wide" || extraType === "no-ball";
+  const isByeOrLegBye = extraType === "bye" || extraType === "leg-bye";
+  const isLegal = extraType === "none" || isByeOrLegBye;
+  const batterRuns = !isWideOrNoBall && !isByeOrLegBye && !isWicket ? outcome.runs : 0;
+  const totalDeliveryRuns = isWicket && !outcome.runs ? 0 : Number(outcome.runs) || 0;
+  // Bowler is charged for bat runs, wides, and no-balls (never byes/leg-byes)
+  const bowlerRunsConceded = isByeOrLegBye ? 0 : totalDeliveryRuns;
+  const isBowlerWicket = isWicket && !isRunOut;
 
   const seq = matchState.lastSeq + 1;
   const batterName = matchState.striker;
+  const existingBowler = matchState.currentBowler || null;
+  const activeBowler =
+    existingBowler &&
+    (bowlingStats.find((b) => b.name === existingBowler)?.legalBalls || 0) <
+      MAX_LEGAL_BALLS_PER_BOWLER
+      ? existingBowler
+      : pickNextBowler(bowlingStats, existingBowler, matchState.bowlingTeam, matchState);
 
   const preOver = Math.floor(matchState.legalBalls / BALLS_PER_OVER);
   const nextLegalBalls = matchState.legalBalls + (isLegal ? 1 : 0);
@@ -189,11 +318,16 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
   const nextOvers = formatOvers(nextLegalBalls);
   const nextRunRate = calculateRunRate(nextTotalRuns, nextLegalBalls);
 
+  // Track exact runs & legal balls bowled in the current over for maiden detection
+  const nextOverRuns = (Number(matchState.currentOverRuns) || 0) + bowlerRunsConceded;
+  const nextOverLegalBalls =
+    (Number(matchState.currentOverLegalBalls) || 0) + (isLegal ? 1 : 0);
+
   // Update striker batting statistics
   const batterIndex = battingStats.findIndex((s) => s.name === batterName);
   if (batterIndex !== -1) {
     const stat = battingStats[batterIndex];
-    if (isLegal) {
+    if (isLegal && extraType !== "wide") {
       stat.balls += 1;
     }
     if (batterRuns > 0) {
@@ -205,6 +339,36 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
       stat.isOut = true;
     }
     stat.strikeRate = calculateStrikeRate(stat.runs, stat.balls);
+  }
+
+  // Update active bowler statistics (real persisted deliveries only)
+  const overCompleted = isLegal && nextLegalBalls % BALLS_PER_OVER === 0;
+  if (activeBowler) {
+    const bowlerStat = ensureBowlerStat(
+      bowlingStats,
+      activeBowler,
+      matchState.bowlingTeam
+    );
+    if (isLegal) {
+      bowlerStat.legalBalls += 1;
+      if (bowlerRunsConceded === 0) {
+        bowlerStat.dots = (Number(bowlerStat.dots) || 0) + 1;
+      }
+    } else if (extraType === "wide") {
+      bowlerStat.wides = (Number(bowlerStat.wides) || 0) + 1;
+    } else if (extraType === "no-ball") {
+      bowlerStat.noBalls = (Number(bowlerStat.noBalls) || 0) + 1;
+    }
+    bowlerStat.runsConceded += bowlerRunsConceded;
+    if (isBowlerWicket) {
+      bowlerStat.wickets += 1;
+    }
+    // Award maiden ONLY when a complete 6-legal-ball over finishes with 0 runs conceded
+    if (overCompleted && nextOverLegalBalls === BALLS_PER_OVER && nextOverRuns === 0) {
+      bowlerStat.maidens += 1;
+    }
+    bowlerStat.overs = formatOvers(bowlerStat.legalBalls);
+    bowlerStat.economy = calculateEconomy(bowlerStat.runsConceded, bowlerStat.legalBalls);
   }
 
   let nextStriker = matchState.striker;
@@ -223,10 +387,17 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
   }
 
   // Rotate strike at end of over (when 6th legal ball completes)
-  const overCompleted = isLegal && nextLegalBalls % BALLS_PER_OVER === 0;
   if (overCompleted && nextWickets < MAX_WICKETS && nextLegalBalls < MAX_LEGAL_BALLS) {
     [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
   }
+
+  // Rotate bowler at end of over (never exceeding 4 overs / 24 legal balls)
+  const nextBowler =
+    overCompleted && nextWickets < MAX_WICKETS && nextLegalBalls < MAX_LEGAL_BALLS
+      ? pickNextBowler(bowlingStats, activeBowler, matchState.bowlingTeam, matchState)
+      : activeBowler;
+  const nextCurrentOverRuns = overCompleted ? 0 : nextOverRuns;
+  const nextCurrentOverLegalBalls = overCompleted ? 0 : nextOverLegalBalls;
 
   // Snapshot strictly reflects the delivery just bowled (before any innings transition)
   const scoreboardSnapshot = {
@@ -241,6 +412,7 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
     inningsId: matchState.inningsId,
     striker: nextStriker,
     nonStriker: nextNonStriker,
+    currentBowler: nextBowler,
   };
 
   const ballEvent = {
@@ -252,6 +424,8 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
     over: preOver,
     ball: ballInOver,
     batter: batterName,
+    bowler: activeBowler,
+    wicketType,
     runs: totalDeliveryRuns,
     batterRuns,
     extraType,
@@ -260,6 +434,7 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
     description: describeDelivery({
       extraType,
       isWicket,
+      wicketType,
       runs: totalDeliveryRuns,
       batter: batterName,
     }),
@@ -285,13 +460,17 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
     runRate: nextRunRate,
     striker: nextStriker,
     nonStriker: nextNonStriker,
+    currentBowler: nextBowler,
+    currentOverRuns: nextCurrentOverRuns,
+    currentOverLegalBalls: nextCurrentOverLegalBalls,
     nextBatterIndex,
     lastSeq: seq,
     battingStats,
+    bowlingStats,
   };
 
   if (inningsComplete && matchState.innings === 1) {
-    // Switch from Innings 1 -> Innings 2
+    // Switch from Innings 1 -> Innings 2 while preserving complete Innings 1 batting & bowling stats
     const newBattingTeam = matchState.bowlingTeam;
     const newBowlingTeam = matchState.battingTeam;
     const newPlayers = getPlayersForTeam(newBattingTeam, matchState);
@@ -311,6 +490,9 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
       runRate: 0,
       striker: newPlayers[0],
       nonStriker: newPlayers[1],
+      currentBowler: pickNextBowler([], null, newBowlingTeam, matchState),
+      currentOverRuns: 0,
+      currentOverLegalBalls: 0,
       nextBatterIndex: 2,
       lastSeq: seq,
       target: nextTotalRuns + 1,
@@ -322,7 +504,10 @@ export function applyDelivery(matchState, outcome, timestamp = new Date()) {
         legalBalls: nextLegalBalls,
         overs: nextOvers,
       },
+      firstInningsBattingStats: battingStats.map((s) => ({ ...s })),
+      firstInningsBowlingStats: bowlingStats.map((s) => ({ ...s })),
       battingStats: buildInitialBattingStats(newPlayers, newBattingTeam),
+      bowlingStats: [],
     };
   } else if (inningsComplete && matchState.innings === 2) {
     // Match cycle complete -> restart indefinitely with incremented cycleNumber & preserved lastSeq

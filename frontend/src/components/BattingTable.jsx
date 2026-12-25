@@ -1,31 +1,89 @@
-export default function BattingTable({ match }) {
-  const stats = match?.battingStats || [];
+import { ChevronDownIcon, ChevronUpIcon } from "./Icons";
+
+export default function BattingTable({
+  match,
+  statsOverride = null,
+  teamOverride = null,
+  inningsOverride = null,
+  scoreSummaryOverride = null,
+  isLiveInnings = true,
+  isExpanded = true,
+  onToggleExpand = null,
+}) {
+  const stats = statsOverride ?? match?.battingStats ?? [];
+  const teamName = teamOverride ?? match?.battingTeam;
+  const inningsNumber = inningsOverride ?? match?.innings;
+  const summaryText =
+    scoreSummaryOverride ??
+    `${match?.totalRuns ?? 0}/${match?.wickets ?? 0} (${match?.overs ?? "0.0"} ov)`;
+  const collapsible = typeof onToggleExpand === "function";
+  const panelId = `batting-scorecard-panel-inn-${inningsNumber}`;
+
+  const headerContent = (
+    <>
+      <div className="min-w-0 text-left">
+        <h2 className="text-sm font-bold text-kb-text">
+          Full Batting Scorecard &mdash; {teamName}
+        </h2>
+        <p className="text-[11px] text-kb-muted">
+          Innings {inningsNumber} &bull; {summaryText}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="rounded-md bg-kb-surface-2 px-2 py-0.5 text-[11px] font-semibold text-kb-muted">
+          {stats.length} batters
+        </span>
+        {collapsible && (
+          <span
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-kb-muted transition-colors group-hover:text-kb-text"
+            aria-hidden="true"
+          >
+            {isExpanded ? (
+              <ChevronUpIcon className="h-4 w-4" />
+            ) : (
+              <ChevronDownIcon className="h-4 w-4" />
+            )}
+          </span>
+        )}
+      </div>
+    </>
+  );
 
   return (
     <section className="kb-card-shadow overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kb-border px-3.5 py-2.5 sm:px-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-kb-text">
-            Full Batting Scorecard &mdash; {match?.battingTeam}
-          </h2>
-          <p className="text-[11px] text-kb-muted">
-            Innings {match?.innings} &bull; {match?.totalRuns}/{match?.wickets} ({match?.overs} ov)
-          </p>
+      {collapsible ? (
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          aria-expanded={isExpanded}
+          aria-controls={panelId}
+          className="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-kb-surface-2/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kb-accent sm:px-4"
+        >
+          {headerContent}
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+          {headerContent}
         </div>
-        <span className="shrink-0 rounded-md bg-kb-surface-2 px-2 py-0.5 text-[11px] font-semibold text-kb-muted">
-          {stats.length} batters
-        </span>
-      </div>
+      )}
 
+      <div
+        id={panelId}
+        aria-hidden={!isExpanded}
+        className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+          isExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        }`}
+      >
+        <div className={`overflow-hidden ${isExpanded ? "border-t border-kb-border" : ""}`}>
       {stats.length === 0 ? (
         <div className="p-6 text-center text-xs text-kb-muted">
-          No batting statistics available yet.
+          No batting statistics available for this innings yet.
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[340px] text-left text-xs sm:text-[13px]">
             <caption className="sr-only">
-              Batting scorecard for {match?.battingTeam}, Innings {match?.innings}
+              Batting scorecard for {teamName}, Innings {inningsNumber}
             </caption>
             <thead>
               <tr className="border-b border-kb-border bg-kb-inset text-[10px] uppercase tracking-wider text-kb-muted">
@@ -39,9 +97,10 @@ export default function BattingTable({ match }) {
             </thead>
             <tbody className="divide-y divide-kb-border-subtle">
               {stats.map((player) => {
-                const isStriker = player.name === match?.striker && !player.isOut;
+                const isStriker =
+                  isLiveInnings && player.name === match?.striker && !player.isOut;
                 const isNonStriker =
-                  player.name === match?.nonStriker && !player.isOut;
+                  isLiveInnings && player.name === match?.nonStriker && !player.isOut;
                 const isAtCrease = isStriker || isNonStriker;
                 const isYetToBat = !player.isOut && !isAtCrease && player.balls === 0;
 
@@ -115,6 +174,8 @@ export default function BattingTable({ match }) {
           </table>
         </div>
       )}
+        </div>
+      </div>
     </section>
   );
 }

@@ -117,12 +117,17 @@ All schemas live under `backend/src/models/`. Only collections, fields, and inde
 | `overs` | `String` | Required, default `"0.0"` |
 | `runRate` | `Number` | Required, min `0`, default `0` |
 | `striker`, `nonStriker` | `String` | Required |
+| `currentBowler` | `String \| null` | Default `null` (active bowler; nullable for legacy docs) |
+| `currentOverRuns`, `currentOverLegalBalls` | `Number` | Default `0` (exact maiden-over detection; prevents false maidens on mid-over legacy starts) |
 | `nextBatterIndex` | `Number` | Required, min `2`, default `2` |
 | `lastSeq` | `Number` | Required, min `0`, default `0` (monotonic optimistic concurrency guard) |
 | `predictionRevision` | `Number` | Required, min `0`, default `0` |
 | `target` | `Number \| null` | Default `null` (set in innings 2) |
 | `firstInningsSummary` | `Subdoc \| null` | `{ inningsId, team, runs, wickets, legalBalls, overs }` (`_id: false`) |
+| `firstInningsBattingStats` | `[Subdoc]` | Preserved Innings 1 batting stats for the Innings 1/2 scorecard selector (`_id: false`) |
+| `firstInningsBowlingStats` | `[Subdoc]` | Preserved Innings 1 bowling stats for the Innings 1/2 scorecard selector (`_id: false`) |
 | `battingStats` | `[Subdoc]` | `{ name, team, runs, balls, fours, sixes, strikeRate, isOut }` (`_id: false`) |
+| `bowlingStats` | `[Subdoc]` | `{ name, team, legalBalls, overs, maidens, runsConceded, wickets, economy, wides, noBalls, dots }` (`_id: false`, `legalBalls` max `24`) |
 | `createdAt`, `updatedAt` | `Date` | Mongoose `timestamps: true` |
 
 **Indexes:** Unique index on `{ matchId: 1 }`.
@@ -139,6 +144,8 @@ All schemas live under `backend/src/models/`. Only collections, fields, and inde
 | `over` | `Number` | Required, min `0` (**0-indexed**: `0` = 1st over, `19` = 20th over) |
 | `ball` | `Number` | Required, min `0`, max `6` |
 | `batter` | `String` | Required |
+| `bowler` | `String \| null` | Default `null` (active bowler; nullable for legacy docs) |
+| `wicketType` | `String \| null` | Default `null` (supports `"run-out"` so run-outs are never credited to the bowler) |
 | `runs`, `batterRuns` | `Number` | Required, min `0` |
 | `extraType` | `String` | Enum: `"none"`, `"wide"`, `"no-ball"`, default `"none"` |
 | `isWicket`, `isLegal` | `Boolean` | Required (`isWicket` default `false`) |
@@ -148,7 +155,7 @@ All schemas live under `backend/src/models/`. Only collections, fields, and inde
 | `commentaryProvider` | `String \| null` | Default `null` (e.g., `"groq"`, `"gemini"`) |
 | `commentaryStatus` | `String` | Enum: `"pending"`, `"completed"`, `"failed"`, default `"pending"` |
 | `commentaryUpdatedAt` | `Date \| null` | Default `null` |
-| `scoreboard` | `Subdoc` | Snapshot: `{ totalRuns, wickets, legalBalls, overs, runRate, battingTeam, bowlingTeam, innings, inningsId, striker, nonStriker }` (`_id: false`) |
+| `scoreboard` | `Subdoc` | Snapshot: `{ totalRuns, wickets, legalBalls, overs, runRate, battingTeam, bowlingTeam, innings, inningsId, striker, nonStriker, currentBowler }` (`_id: false`) |
 | `timestamp` | `Date` | Required, default `Date.now` |
 
 **Indexes:**

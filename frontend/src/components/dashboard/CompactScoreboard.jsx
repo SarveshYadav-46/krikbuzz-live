@@ -1,31 +1,5 @@
 import TeamFlag from "../TeamFlag";
 
-function getDeliveryStyle(ball) {
-  if (ball.isWicket) {
-    return "bg-red-600 text-white border-red-500 dark:bg-red-500 dark:border-red-400";
-  }
-  if (ball.extraType === "wide" || ball.extraType === "no-ball") {
-    return "bg-amber-500/15 text-amber-700 border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40";
-  }
-  if (ball.runs === 6) {
-    return "bg-purple-600 text-white border-purple-500 dark:bg-purple-500 dark:border-purple-400";
-  }
-  if (ball.runs === 4) {
-    return "bg-emerald-600 text-white border-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400";
-  }
-  if (ball.runs === 0) {
-    return "bg-slate-200 text-slate-600 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700";
-  }
-  return "bg-sky-500/15 text-sky-700 border-sky-500/35 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-400/35";
-}
-
-function getDeliveryLabel(ball) {
-  if (ball.isWicket) return "W";
-  if (ball.extraType === "wide") return "Wd";
-  if (ball.extraType === "no-ball") return "Nb";
-  return String(ball.runs);
-}
-
 function getTeamShort(name) {
   if (!name) return "";
   const map = { india: "IND", australia: "AUS" };
@@ -34,7 +8,6 @@ function getTeamShort(name) {
 
 export default function CompactScoreboard({
   match,
-  recentBalls = [],
   isOffline = false,
   connectionStatus = "connected",
 }) {
@@ -49,8 +22,6 @@ export default function CompactScoreboard({
     isChasing && ballsRemaining > 0
       ? Number((runsNeeded / (ballsRemaining / 6)).toFixed(2))
       : 0;
-
-  const lastTen = recentBalls.slice(-10);
 
   const isLive = !isOffline && connectionStatus === "connected";
   const isReconnecting =
@@ -113,13 +84,19 @@ export default function CompactScoreboard({
               </div>
             </div>
 
-            {/* Mobile status badge */}
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide md:hidden ${statusClass}`}
-            >
-              {isLive && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />}
-              {isOffline ? "Cached" : isLive ? `Inn ${match.innings}` : "Sync"}
-            </span>
+            {/* Mobile status badge + bowling team short */}
+            <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+              <span className="inline-flex items-center gap-1 rounded-md border border-kb-border bg-kb-inset px-1.5 py-0.5 text-[10px] font-semibold text-kb-muted">
+                <TeamFlag team={match.bowlingTeam} className="h-3 w-4" />
+                <span>{getTeamShort(match.bowlingTeam)}</span>
+              </span>
+              <span
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${statusClass}`}
+              >
+                {isLive && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />}
+                {isOffline ? "Cached" : isLive ? `Inn ${match.innings}` : "Sync"}
+              </span>
+            </div>
           </div>
 
           {/* Center: Status + Key Run Rate Metrics */}
@@ -177,39 +154,6 @@ export default function CompactScoreboard({
               </div>
             </div>
             <TeamFlag team={match.bowlingTeam} className="h-5 w-7 sm:h-6 sm:w-9" />
-          </div>
-        </div>
-
-        {/* Row 2: Recent deliveries strip */}
-        <div className="flex items-center gap-2 border-t border-kb-border-subtle pt-2">
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-kb-muted">
-            Recent
-          </span>
-          {lastTen.length === 0 ? (
-            <span className="text-[11px] text-kb-muted">
-              Waiting for next delivery...
-            </span>
-          ) : (
-            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5">
-              {lastTen.map((ball) => (
-                <span
-                  key={ball.seq}
-                  title={`#${ball.seq} (${ball.over}.${ball.ball}) ${ball.batter}: ${ball.commentary || ball.description}`}
-                  className={`animate-fade-in inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1.5 text-[11px] font-bold tabular-nums ${getDeliveryStyle(
-                    ball
-                  )}`}
-                >
-                  {getDeliveryLabel(ball)}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Compact bowling team info on mobile */}
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-kb-muted md:hidden">
-            <TeamFlag team={match.bowlingTeam} className="h-3.5 w-5" />
-            <span>{getTeamShort(match.bowlingTeam)}</span>
-            {!isChasing && <span className="hidden xs:inline">bowl</span>}
           </div>
         </div>
       </div>

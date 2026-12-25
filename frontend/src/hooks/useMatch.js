@@ -240,6 +240,7 @@ export const useMatch = (matchId = "demo", { onEvent } = {}) => {
               inningsId: ballData.scoreboard.inningsId,
               striker: ballData.scoreboard.striker,
               nonStriker: ballData.scoreboard.nonStriker,
+              currentBowler: ballData.scoreboard.currentBowler ?? prev.currentBowler ?? null,
               lastSeq: Math.max(prev.lastSeq || 0, seq),
             };
             matchRef.current = next;

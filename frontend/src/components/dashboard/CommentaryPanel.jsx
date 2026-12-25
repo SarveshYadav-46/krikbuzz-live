@@ -57,7 +57,7 @@ export default function CommentaryPanel({ balls = [], className = "" }) {
   return (
     <section
       aria-label="Live ball-by-ball commentary"
-      className={`kb-card-shadow flex min-h-0 flex-col overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface ${className}`}
+      className={`kb-card-shadow flex min-h-[260px] flex-col overflow-hidden rounded-[12px] border border-kb-border bg-kb-surface ${className}`}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-kb-border px-3.5 py-2.5">
         <div className="min-w-0">
