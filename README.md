@@ -1,140 +1,328 @@
-# Krikbuzz Live — Real-Time AI Cricket Match Platform
+# Krikbuzz Live
 
-**Krikbuzz Live** is a full-stack MERN (MongoDB Atlas, Express, React, Node.js) real-time cricket simulation platform featuring WebSocket ball-by-ball streaming with ordered replay, over-run predictions with live leaderboards, rate-limited fan chat with Groq AI contextual moderation, grounded AI commentary and Q&A (`Ask the Match`), JWT authentication with role-based access control (`fan` / `admin`), PWA offline support, voice input, and in-app wicket alerts.
+[![Live App](https://img.shields.io/badge/Live%20App-Vercel-000000?logo=vercel)](https://krikbuzz-live-gray.vercel.app)
+[![Backend API](https://img.shields.io/badge/Backend%20API-Render-46E3B7?logo=render&logoColor=000)](https://krikbuzz-live-w07t.onrender.com/api/health)
+[![GitHub](https://img.shields.io/badge/GitHub-krikbuzz--live-181717?logo=github)](https://github.com/SarveshYadav-46/krikbuzz-live)
 
-> **Disclaimer:** All matches in this application are **continuously simulated demo matches** (`matchId: "demo"`, India vs Australia T20). No external real-world cricket APIs are connected.
+- **GitHub Repository:** https://github.com/SarveshYadav-46/krikbuzz-live
+- **Live Application (Frontend):** https://krikbuzz-live-gray.vercel.app
+- **Backend API:** https://krikbuzz-live-w07t.onrender.com
+- **WebSocket Endpoint:** `wss://krikbuzz-live-w07t.onrender.com/ws?matchId=demo&since=0`
+- **Health Check:** https://krikbuzz-live-w07t.onrender.com/api/health
+- **Companion Docs:** [ARCHITECTURE.md](ARCHITECTURE.md) · [AI_USAGE_LOG.md](AI_USAGE_LOG.md)
+
+**Krikbuzz Live** is a full-stack MERN (MongoDB Atlas, Express, React, Node.js) real-time cricket simulation platform featuring WebSocket ball-by-ball streaming with zero-gap ordered replay, over-run predictions with live leaderboards, rate-limited fan chat with two-layer AI contextual moderation, grounded AI commentary and Q&A (`Ask the Match`), AI innings summaries, JWT authentication with role-based access control (`fan` / `admin`), a global Day/Night theme, a responsive multi-panel dashboard, and PWA offline shell caching.
+
+> **Disclaimer:** All matches in this application are **continuously simulated T20 demo matches** (`matchId: "demo"`, India vs Australia). No external real-world cricket broadcast APIs are connected.
 
 ---
 
-## Architecture Overview
+## Table of Contents
 
-```mermaid
-flowchart LR
-  subgraph Client["React + Vite + Tailwind PWA"]
-    UI["Pages: Home, LiveMatch, Login, Register, Admin"]
-    Auth["AuthContext (JWT Bearer)"]
-    WSClient["useWebSocket (auto-reconnect + since=lastSeq)"]
-    Cache["localStorage Offline Cache + SW Shell"]
-  end
-
-  subgraph Server["Node.js + Express + ws"]
-    REST["REST API (/api/*)"]
-    RBAC["JWT Auth & RBAC Middleware"]
-    Sim["Singleton CricketSimulator (3s tick + tx lock)"]
-    WS["WebSocketServer (/ws rooms + replay)"]
-    Bus["Post-Commit EventBus"]
-    AI["Groq AI Client (Priority Queue + Grounding)"]
-  end
-
-  subgraph Data["External Services"]
-    Atlas["MongoDB Atlas (KrikbuzzLiveDB)"]
-    Groq["Groq API (qwen/qwen3.8-27b)"]
-  end
-
-  UI --> REST
-  Auth --> REST
-  WSClient <--> WS
-  REST --> RBAC
-  REST --> Atlas
-  Sim --> Atlas
-  Sim --> Bus
-  Bus --> WS
-  Bus --> AI
-  AI --> Groq
-  AI --> Atlas
-  AI --> Bus
-```
+1. [Technology Stack](#technology-stack)
+2. [Frontend & Dashboard Features](#frontend--dashboard-features)
+3. [Feature Status Matrix](#feature-status-matrix)
+4. [Folder Structure](#folder-structure)
+5. [Local Installation & Setup (Unix, PowerShell, CMD)](#local-installation--setup)
+6. [Environment Variables](#environment-variables)
+7. [Reviewer Test Accounts & Security Assessment](#reviewer-test-accounts--security-assessment)
+8. [API Endpoints, WebSocket Events & AI Tools](#api-endpoints-websocket-events--ai-tools)
+9. [AI Integration Status (Groq & Gemini)](#ai-integration-status-groq--gemini)
+10. [Prediction Rules & Scoring](#prediction-rules--scoring)
+11. [Testing, Build & Production 50-Client Benchmark](#testing-build--production-50-client-benchmark)
+12. [Clean-Browser Production Verification](#clean-browser-production-verification)
+13. [Hosting Limitations & Availability (Through 31 January 2027)](#hosting-limitations--availability-through-31-january-2027)
+14. [Final Submission Audit](#final-submission-audit)
+15. [Documentation Links](#documentation-links)
 
 ---
 
 ## Technology Stack
 
 - **Frontend:** React 19, Vite 8, Tailwind CSS 4, React Router 7, Axios, Web Speech API (optional voice input), Service Worker + Web App Manifest (PWA)
-- **Backend:** Node.js 20+, Express 5, `ws` WebSocket Server, Mongoose 9, `bcryptjs`, `jsonwebtoken`
-- **Database:** MongoDB Atlas (`KrikbuzzLiveDB`) with multi-document ACID transactions
-- **AI Provider:** Groq Chat Completions API (`qwen/qwen3.8-27b` configurable via env)
+- **Backend:** Node.js `>= 20`, Express 5, `ws` WebSocket Server, Mongoose 9, `bcryptjs`, `jsonwebtoken`, `cors`, `dotenv`
+- **Database:** MongoDB Atlas (`KrikbuzzLiveDB` replica set with multi-document ACID transactions and retry handling in `mongoTransaction.js`)
+- **AI Providers (Source-Verified):**
+  - Multi-provider failover manager (`AiProviderManager`) ordered by `AI_PROVIDER_ORDER` (default: `gemini,groq`)
+  - **Groq API** (`groqClient.js`, OpenAI-compatible HTTP, `qwen/qwen3.8-27b`) — **Active & healthy in production**
+  - **Google Gemini** (`geminiClient.js`, `@google/genai` SDK) — **Implemented and unit-tested; currently unconfigured in production** (and `GEMINI_MODEL` is empty locally)
+  - **Optional custom OpenAI-compatible secondary** (`SECONDARY_AI_*`) — Supported via environment variables; unconfigured in production
 
 ---
 
-## Key Features
+## Frontend & Dashboard Features
 
-- **Continuous Match Simulator:** Generates one delivery every 3 seconds, persists `Ball` and `Match` updates atomically inside a MongoDB transaction, handles wides/no-balls/wickets/strike rotation/20-over innings transitions, and cycles continuously with monotonic `seq`.
-- **Reliable WebSockets:** Single `/ws?matchId=demo&since=<seq>` endpoint with room isolation, heartbeat ping/pong, slow-client protection, backpressure-aware ordered replay, and zero-gap buffering.
-- **Predictions & Live Leaderboard:** Over-run bucket predictions (`0-5`, `6-10`, `11+`), automatic lock on the first delivery of an over (including extras), exact-once scoring (`10` exact / `3` adjacent / `0` miss), and live public leaderboard.
-- **Moderated Real-Time Fan Chat:** 5 accepted messages / 10 seconds (+ separate attempt limiter), Layer 1 deterministic filter + Layer 2 Groq AI contextual moderation failing closed (`HTTP 503` if AI unavailable, `HTTP 422` on abusive content), XSS-safe plain-text rendering.
-- **Grounded AI Suite:**
-  - Ball-by-ball commentary (async batched queue, strict fact/number validator, explicit `AI Commentary` vs `Fallback Commentary` labels).
-  - **Ask the Match** Q&A computed directly from MongoDB match statistics (with optional browser voice input).
-  - **AI Innings Summary** (3 factual highlights per unique `inningsId`, broadcast via `innings_summary`).
-- **Authentication & RBAC:** HS256 JWT Bearer tokens, bcrypt password hashing, public signup forced to `fan`, env-based admin provisioning script, admin-only manual simulator endpoint, and AuthContext with safe expired-session handling.
-- **PWA & Bonus UX:** Installable manifest + PNG/SVG icons, service worker caching only public static assets (never `/api/`, `/ws`, or `Authorization` requests), offline cached scorecard clearly labeled `Offline (Cached)`, and opt-in foreground in-app wicket alerts (not background Web Push).
+All live-match UI features below are implemented in the current repository and deployed at https://krikbuzz-live-gray.vercel.app:
+
+- **Global Day/Night Theme:** `ThemeContext.jsx`, `useTheme.js`, and `ThemeToggle.jsx` toggle between dark (`data-theme="dark"`, `.dark` class, `theme-color: #060B16`) and light (`data-theme="light"`, `theme-color: #F1F5F9`) modes with an inline no-flash script in `frontend/index.html`.
+- **Persistent Theme Preference:** Theme choice is saved in `localStorage` under `krikbuzz-theme`, falls back to `prefers-color-scheme: light` (or dark default), and synchronizes across open tabs via the browser `storage` event.
+- **Compact Sticky Scoreboard:** `CompactScoreboard.jsx` pins live team scores, wickets, overs, current batters (`striker*`, `nonStriker`), CRR, RRR/target in innings 2, the last 10 deliveries, and connection status (`Live`, `Reconnecting`, `Cached (Offline)`, or `Disconnected`).
+- **Collapsible Navigation:** `DashboardSidebar.jsx` provides a desktop-expandable sidebar (`200px` expanded ↔ `64px` icon rail collapsed, persisted in `localStorage` under `krikbuzz-sidebar-collapsed`) switching between `Live Match`, `Full Scorecard`, `Over Predictions`, `Leaderboard`, `Prediction History`, and `AI Innings Summary`.
+- **Right-Side Live Chat:** `ChatSidebar.jsx` pins a `320px` live fan chat panel on desktop viewports (`>= 1200px`) and renders an overlay drawer below `1200px` (dismissible with `Escape`), tracking unread messages when closed.
+- **Floating AI Assistant:** `AIAssistantDrawer.jsx` renders a floating `Ask AI` trigger (positioned above mobile bottom nav and shifted left when the desktop chat sidebar is open) that opens a slide-over drawer hosting `AskMatch` grounded in MongoDB stats.
+- **Mobile Navigation:** `MobileNavigation.jsx` provides a 6-item bottom navigation bar below the `md` breakpoint (`Live`, `Score`, `Predict`, `Rank`, `History`, `AI Sum`).
+- **Responsive Dashboard:** `DashboardLayout.jsx` uses a `100dvh` flex shell that adapts cleanly across mobile (`390x844` verified with zero page-level horizontal overflow), tablet (compact icon rail), and desktop (3-column layout).
+- **PWA & Offline Support:** Installable `manifest.webmanifest`, icons (`192px`, `512px`, `SVG`), and `sw.js` (`CACHE_NAME = "krikbuzz-shell-v2"`) caching only public static assets (never `/api/`, `/ws`, `/auth`, `/login`, or `Authorization` requests), paired with `localStorage` public scorecard caching labeled `Cached (Offline)`.
+
+---
+
+## Feature Status Matrix
+
+> **Note:** The original external hiring assignment rubric/PDF is **not stored in this repository**. Items below reflect every core requirement evidenced in the codebase and README plus implemented bonus features.
+
+### Core Platform Features
+
+| Feature | Status | Notes |
+|---|---|---|
+| Live T20 Match Simulator (3s tick, Atlas ACID tx) | Verified / Completed | Running continuously in prod (`cycleNumber: 28`, `lastSeq: 6872+` on 2026-12-25) |
+| WebSocket Hub, Room Isolation & Zero-Gap Replay | Verified / Completed | Backpressure-aware replay + live buffer drain verified in local tests and prod |
+| 50-Client Production WS Latency (`< 1s` all deliveries) | Partial | `150/150` received, `0` missed/dup/out-of-order; 1 of 3 balls (`seq 6918`) spiked to `3.76–4.07s` on Render free tier |
+| Over Predictions (`0-5`, `6-10`, `11+`) & Exact-Once Scoring | Verified / Completed | Atomic lock on first ball of over; `10 / 3 / 0` pts scoring; unique DB index |
+| Live Ranked Leaderboard | Verified / Completed | Public, test records excluded, competition ranking (`1, 1, 3`) |
+| Fan Chat (`5/10s` accepted, `12/30s` attempts) | Verified / Completed | XSS-safe plain text, paginated history, room-isolated WS broadcast |
+| Two-Layer AI Moderation (Fail-Closed HTTP `503`) | Verified / Completed | Layer 1 deterministic + Layer 2 AI JSON classifier; unit-tested & prod-configured via Groq |
+| Grounded AI Commentary (`ai` / `reused` / `fallback` labels) | Verified / Completed | Batched async queue + strict hallucination validator; live Groq batch confirmed (`aiBatches: 1, aiLines: 6`) |
+| Ask the Match Grounded Q&A | Verified / Completed | Intent whitelist + deterministic MongoDB stats; live browser test returned Groq-classified score |
+| AI Innings Summary (3 factual highlights) | Verified / Completed | Persisted once per unique `inningsId`; verified live in browser (`Innings 1 Summary — India`) |
+| Auth & RBAC (`fan` / `admin`) | Verified / Completed | HS256 JWT Bearer, bcrypt (`12` rounds), timing-safe login, IP rate limit (`15/60s`), public signup forced to `fan` |
+| Dedicated Reviewer `fan` & `admin` Credentials in README | Not Verified | Not committed to public Git (see [Security Assessment](#reviewer-test-accounts--security-assessment)) |
+| Exact Assignment Contract Parity (endpoints/events/AI tools) | Not Verified | Original assignment prompt document not present in repository for side-by-side comparison |
+| Credential Rotation Confirmation (post-exposure) | Not Verified | Clean Git scan alone cannot confirm dashboard key rotation; requires manual owner verification |
+
+### Bonus & UX Features Implemented
+
+| Feature | Status | Notes |
+|---|---|---|
+| Global Day/Night Theme + Persistence | Verified / Completed | Persisted in `localStorage` (`krikbuzz-theme`); verified across reload in clean browser |
+| Redesigned Responsive Dashboard Shell | Verified / Completed | Compact sticky scoreboard, collapsible sidebar, right-side chat, mobile bottom nav |
+| Floating AI Assistant Drawer | Verified / Completed | Accessible from all dashboard tabs without blocking chat input |
+| Optional Browser Voice Input (`Ask the Match`) | Implemented | Uses browser Web Speech API when supported (not tested with microphone in headless browser) |
+| Installable PWA Shell & Public Offline Cache | Verified / Completed | `/manifest.webmanifest` and `/sw.js` return HTTP `200`; `sw.js` served with `no-cache` |
+| Foreground In-App Wicket Alerts | Implemented | Opt-in toast notifications (`useWicketAlerts.js`); background Web Push/VAPID not implemented |
+| Multi-Provider AI Failover Manager | Verified (Code) / Partial (Prod) | `gemini -> groq` failover and budgets verified by tests; Gemini unconfigured in production |
+| Admin Dashboard (`/admin`) | Implemented | Protected route with live simulator status and manual delivery trigger (not logged in during read-only QA) |
 
 ---
 
 ## Folder Structure
 
+Matches the current repository layout on disk:
+
 ```text
 cricket/
 ├── .gitignore
+├── AI_USAGE_LOG.md
+├── ARCHITECTURE.md
 ├── README.md
 ├── backend/
 │   ├── .env.example
+│   ├── .gitignore
 │   ├── package.json
+│   ├── package-lock.json
 │   └── src/
 │       ├── app.js
 │       ├── server.js
-│       ├── config/         (aiConfig.js, authConfig.js, db.js)
-│       ├── controllers/    (ask, auth, chat, health, match, prediction)
-│       ├── middleware/     (auth, authRateLimit, error, identity)
-│       ├── models/         (Ball, ChatMessage, InningsSummary, Match, Prediction, User)
-│       ├── routes/         (ask, auth, chat, health, match, prediction)
-│       ├── scripts/        (provisionAdmin.js)
-│       ├── services/       (ask, chat, commentary, cricketEngine, cricketSimulator, groqClient, inningsSummary, moderation, prediction, predictionScoring, rateLimit)
-│       ├── tests/          (ai, auth, chat, cricketEngine, part7, predictions, simulatorAndApi, websocket)
-│       ├── utils/          (eventBus.js)
-│       └── websocket/      (wsServer.js)
+│       ├── config/
+│       │   ├── aiConfig.js
+│       │   ├── authConfig.js
+│       │   └── db.js
+│       ├── controllers/
+│       │   ├── askController.js
+│       │   ├── authController.js
+│       │   ├── chatController.js
+│       │   ├── healthController.js
+│       │   ├── matchController.js
+│       │   └── predictionController.js
+│       ├── middleware/
+│       │   ├── authMiddleware.js
+│       │   ├── authRateLimit.js
+│       │   ├── errorMiddleware.js
+│       │   └── identityMiddleware.js
+│       ├── models/
+│       │   ├── Ball.js
+│       │   ├── ChatMessage.js
+│       │   ├── InningsSummary.js
+│       │   ├── Match.js
+│       │   ├── Prediction.js
+│       │   └── User.js
+│       ├── routes/
+│       │   ├── askRoutes.js
+│       │   ├── authRoutes.js
+│       │   ├── chatRoutes.js
+│       │   ├── healthRoutes.js
+│       │   ├── matchRoutes.js
+│       │   └── predictionRoutes.js
+│       ├── scripts/
+│       │   ├── provisionAdmin.js
+│       │   └── verifyGemini.js
+│       ├── services/
+│       │   ├── aiProviderManager.js
+│       │   ├── askService.js
+│       │   ├── chatService.js
+│       │   ├── commentaryService.js
+│       │   ├── cricketEngine.js
+│       │   ├── cricketSimulator.js
+│       │   ├── geminiClient.js
+│       │   ├── groqClient.js
+│       │   ├── inningsSummaryService.js
+│       │   ├── moderationService.js
+│       │   ├── predictionScoring.js
+│       │   ├── predictionService.js
+│       │   └── rateLimitService.js
+│       ├── tests/
+│       │   ├── ai.test.js
+│       │   ├── auth.test.js
+│       │   ├── chat.test.js
+│       │   ├── cricketEngine.test.js
+│       │   ├── multiProvider.test.js
+│       │   ├── part7.test.js
+│       │   ├── predictions.test.js
+│       │   ├── quotaStrategy.test.js
+│       │   ├── simulatorAndApi.test.js
+│       │   └── websocket.test.js
+│       ├── utils/
+│       │   ├── eventBus.js
+│       │   └── mongoTransaction.js
+│       └── websocket/
+│           └── wsServer.js
 └── frontend/
     ├── .env.example
+    ├── .gitignore
     ├── index.html
     ├── package.json
+    ├── package-lock.json
     ├── vercel.json
-    ├── public/             (manifest.webmanifest, sw.js, icons/)
+    ├── vite.config.js
+    ├── public/
+    │   ├── manifest.webmanifest
+    │   ├── sw.js
+    │   └── icons/
+    │       ├── icon-192.png
+    │       ├── icon-512.png
+    │       └── icon.svg
     └── src/
         ├── App.jsx
-        ├── main.jsx
         ├── index.css
-        ├── components/     (AskMatch, BallHistory, BattingTable, ChatInput, ChatMessage, FanChat, Footer, InningsSummaryCard, Leaderboard, MatchCard, Navbar, PredictionCard, PredictionHistory, ProtectedRoute, Scoreboard, TeamFlag)
-        ├── context/        (AuthContext.jsx)
-        ├── hooks/          (useAskMatch, useChat, useHealthCheck, useMatch, usePredictions, useWebSocket, useWicketAlerts)
-        ├── pages/          (AdminDashboard, Home, LiveMatch, Login, Register)
-        ├── services/       (ai, api, auth, chat, health, match, prediction)
-        └── utils/          (offlineCache.js)
+        ├── main.jsx
+        ├── assets/
+        ├── components/
+        │   ├── AskMatch.jsx
+        │   ├── BallHistory.jsx
+        │   ├── BattingTable.jsx
+        │   ├── ChatInput.jsx
+        │   ├── ChatMessage.jsx
+        │   ├── FanChat.jsx
+        │   ├── Footer.jsx
+        │   ├── Icons.jsx
+        │   ├── InningsSummaryCard.jsx
+        │   ├── Leaderboard.jsx
+        │   ├── MatchCard.jsx
+        │   ├── Navbar.jsx
+        │   ├── PredictionCard.jsx
+        │   ├── PredictionHistory.jsx
+        │   ├── ProtectedRoute.jsx
+        │   ├── Scoreboard.jsx
+        │   ├── TeamFlag.jsx
+        │   ├── ThemeToggle.jsx
+        │   └── dashboard/
+        │       ├── AIAssistantDrawer.jsx
+        │       ├── ChatSidebar.jsx
+        │       ├── CommentaryPanel.jsx
+        │       ├── CompactScoreboard.jsx
+        │       ├── CurrentBatters.jsx
+        │       ├── DashboardLayout.jsx
+        │       ├── DashboardNavbar.jsx
+        │       ├── DashboardSidebar.jsx
+        │       └── MobileNavigation.jsx
+        ├── context/
+        │   ├── AuthContext.jsx
+        │   └── ThemeContext.jsx
+        ├── hooks/
+        │   ├── useAskMatch.js
+        │   ├── useChat.js
+        │   ├── useHealthCheck.js
+        │   ├── useMatch.js
+        │   ├── usePredictions.js
+        │   ├── useTheme.js
+        │   ├── useWebSocket.js
+        │   └── useWicketAlerts.js
+        ├── pages/
+        │   ├── AdminDashboard.jsx
+        │   ├── Home.jsx
+        │   ├── LiveMatch.jsx
+        │   ├── Login.jsx
+        │   └── Register.jsx
+        ├── services/
+        │   ├── aiService.js
+        │   ├── api.js
+        │   ├── authService.js
+        │   ├── chatService.js
+        │   ├── healthService.js
+        │   ├── matchService.js
+        │   └── predictionService.js
+        └── utils/
+            └── offlineCache.js
 ```
 
 ---
 
-## Installation & Local Setup
+## Local Installation & Setup
 
 ### Prerequisites
 - Node.js `>= 20`
-- MongoDB Atlas cluster URI (replica set required for transactions)
-- Groq API key
+- MongoDB Atlas cluster URI (replica set required for multi-document ACID transactions)
+- Groq API key (and optional Gemini API key + verified Gemini model ID)
 
-### 1. Backend
+Clone the repository:
+
+```bash
+git clone https://github.com/SarveshYadav-46/krikbuzz-live.git
+cd krikbuzz-live
+```
+
+### 1. Backend Setup
+
+#### Unix / macOS (Bash / Zsh)
 ```bash
 cd backend
 npm install
 cp .env.example .env
-# Edit backend/.env with your real MONGO_URI, JWT_SECRET (>=32 chars), and GROQ_API_KEY
+# Edit backend/.env with MONGO_URI, JWT_SECRET (>= 32 chars), GROQ_API_KEY, GROQ_MODEL, CLIENT_URL
 npm run dev
 ```
 
-Generate a strong `JWT_SECRET`:
+#### Windows PowerShell
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+# Edit backend\.env with MONGO_URI, JWT_SECRET (>= 32 chars), GROQ_API_KEY, GROQ_MODEL, CLIENT_URL
+npm run dev
+```
+
+#### Windows Command Prompt (CMD)
+```cmd
+cd backend
+npm install
+copy .env.example .env
+rem Edit backend\.env with MONGO_URI, JWT_SECRET (>= 32 chars), GROQ_API_KEY, GROQ_MODEL, CLIENT_URL
+npm run dev
+```
+
+Generate a strong `JWT_SECRET` (works on Unix, PowerShell, and CMD):
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Provision an admin account securely (PowerShell):
+### 2. Provision an Admin Account (Optional / Local)
+
+#### Unix / macOS (Bash / Zsh)
+```bash
+cd backend
+ADMIN_EMAIL="admin@example.com" ADMIN_PASSWORD="YourStrongPassword123!" ADMIN_NAME="Krikbuzz Admin" npm run provision-admin
+```
+
+#### Windows PowerShell
 ```powershell
 cd backend
 $env:ADMIN_EMAIL="admin@example.com"
@@ -143,143 +331,304 @@ $env:ADMIN_NAME="Krikbuzz Admin"
 npm run provision-admin
 ```
 
-### 2. Frontend
+#### Windows Command Prompt (CMD)
+```cmd
+cd backend
+set ADMIN_EMAIL=admin@example.com
+set ADMIN_PASSWORD=YourStrongPassword123!
+set ADMIN_NAME=Krikbuzz Admin
+npm run provision-admin
+```
+
+### 3. Frontend Setup
+
+#### Unix / macOS (Bash / Zsh)
 ```bash
 cd frontend
 npm install
 cp .env.example .env
 npm run dev
 ```
+
+#### Windows PowerShell
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+#### Windows Command Prompt (CMD)
+```cmd
+cd frontend
+npm install
+copy .env.example .env
+npm run dev
+```
+
 Open `http://localhost:5173`.
 
 ---
 
 ## Environment Variables
 
+Copy `backend/.env.example` → `backend/.env` and `frontend/.env.example` → `frontend/.env`. Replace all placeholder values locally or in Render / Vercel dashboards. Real `.env` files are excluded by `.gitignore`.
+
 ### Backend (`backend/.env`)
-| Variable | Purpose |
-|---|---|
-| `PORT` | HTTP/WebSocket port (default `5000`) |
-| `NODE_ENV` | `development` or `production` |
-| `MONGO_URI` | MongoDB Atlas `mongodb+srv://` connection string |
-| `DB_NAME` | Database name (default `KrikbuzzLiveDB`) |
-| `CLIENT_URL` | Allowed CORS origin(s), comma-separated for production + preview URLs |
-| `SIMULATOR_ENABLED` | Set `false` to disable automatic background loop |
-| `SIMULATOR_INTERVAL_MS` | Delivery interval in ms (default `3000`) |
-| `JWT_SECRET` | Random secret (`>= 32` chars) for HS256 JWT signing |
-| `JWT_EXPIRES_IN` | Token expiration (default `24h`) |
-| `BCRYPT_ROUNDS` | Bcrypt salt rounds (default `12`) |
-| `GROQ_API_KEY` | Groq API key (never commit) |
-| `GROQ_MODEL` | Model ID (e.g., `qwen/qwen3.8-27b`) |
-| `GROQ_BASE_URL` | Groq OpenAI-compatible base URL |
-| `AI_TIMEOUT_MS` | Request timeout in ms (default `8000`) |
-| `AI_MAX_RETRIES` | Retry cap for high/normal calls (default `2`) |
-| `AI_MAX_CONCURRENCY` | Max concurrent Groq calls (default `3`) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Used only when running `npm run provision-admin` |
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `PORT` | No | HTTP/WebSocket port (default `5000`) |
+| `NODE_ENV` | No | `development` or `production` |
+| `MONGO_URI` | Yes | MongoDB Atlas `mongodb+srv://` connection string |
+| `DB_NAME` | No | Database name (default `KrikbuzzLiveDB`) |
+| `CLIENT_URL` | Yes | Allowed CORS origin(s), comma-separated |
+| `SIMULATOR_ENABLED` | No | Set `false` to disable automatic delivery loop |
+| `SIMULATOR_INTERVAL_MS` | No | Delivery interval in ms (default `3000`) |
+| `AI_PROVIDER_ORDER` | No | Failover order (default `gemini,groq`) |
+| `GEMINI_API_KEY` | Optional | Google Gemini API key (never commit) |
+| `GEMINI_MODEL` | Optional | Verified Gemini model ID (both key and model required to enable) |
+| `GEMINI_DAILY_REQUEST_LIMIT` | No | Default `100` (sub-budgets: commentary `15`, summary `10`, ask `20`, moderation reserve `55`) |
+| `GROQ_API_KEY` | Yes* | Groq API key (*at least one AI provider required for live moderation) |
+| `GROQ_MODEL` | Yes* | Model ID (e.g., `qwen/qwen3.8-27b`) |
+| `GROQ_BASE_URL` | No | Default `https://api.groq.com/openai/v1` |
+| `AI_TIMEOUT_MS` | No | Request timeout in ms (default `8000`) |
+| `AI_MAX_RETRIES` | No | Retry cap (default `2`) |
+| `AI_MAX_CONCURRENCY` | No | Max concurrent AI calls (default `3`) |
+| `AI_DAILY_REQUEST_LIMIT` | No | Default `100` (sub-budgets: commentary `15`, summary `10`, ask `20`, moderation reserve `55`) |
+| `AI_COMMENTARY_MODE` | No | `batched` (default), `key_moments`, or `disabled` |
+| `AI_COMMENTARY_BATCH_SIZE` | No | Default `6` |
+| `AI_COMMENTARY_BATCH_WINDOW_MS` | No | Default `16500` |
+| `AI_COMMENTARY_MIN_INTERVAL_MS` | No | Optional override; defaults to `floor(86400000 / commentaryLimit)` (`96 min` for `15/day`) |
+| `SECONDARY_AI_*` | Optional | Custom OpenAI-compatible secondary provider adapter |
+| `JWT_SECRET` | Yes | Random secret (`>= 32` chars) for HS256 JWT signing |
+| `JWT_EXPIRES_IN` | No | Token lifetime (default `24h`) |
+| `BCRYPT_ROUNDS` | No | Bcrypt salt rounds (default `12`) |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Script only | Used strictly by `npm run provision-admin` |
 
 ### Frontend (`frontend/.env`)
+
 | Variable | Purpose |
 |---|---|
-| `VITE_API_BASE_URL` | Backend HTTPS/HTTP URL (e.g., `https://api.example.com`) |
-| `VITE_WS_URL` | Backend WSS/WS URL (e.g., `wss://api.example.com/ws`) |
+| `VITE_API_BASE_URL` | Backend HTTP/HTTPS origin (e.g., `https://krikbuzz-live-w07t.onrender.com`) |
+| `VITE_WS_URL` | Backend WS/WSS URL (e.g., `wss://krikbuzz-live-w07t.onrender.com/ws`) |
 
 ---
 
-## API Documentation
+## Reviewer Test Accounts & Security Assessment
 
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/health` | Public | Returns `{"status":"ok"}` |
-| `GET` | `/api/health/details` | Public | DB status, environment, uptime |
-| `POST` | `/api/auth/signup` | Public (rate-limited) | Creates a `fan` account; returns `{ token, user }` |
-| `POST` | `/api/auth/login` | Public (rate-limited) | Authenticates user; returns `{ token, user }` |
-| `GET` | `/api/auth/me` | Bearer JWT | Returns current `{ user }` |
-| `GET` | `/api/matches` | Public | Lists matches (`{"matches":[...]}`) |
-| `GET` | `/api/matches/:id` | Public | Single match snapshot |
-| `GET` | `/api/matches/:id/balls?since=0` | Public | Ordered deliveries with `seq > since` |
-| `GET` | `/api/matches/:id/innings-summaries` | Public | Persisted 3-highlight innings summaries |
-| `POST` | `/api/matches/:id/predictions` | `fan` only | Submit `{ innings, over, bucket }` |
-| `GET` | `/api/matches/:id/predictions/window` | Optional JWT | Active/upcoming prediction window |
-| `GET` | `/api/matches/:id/predictions/history` | Bearer JWT | Authenticated user's prediction history |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Live ranked leaderboard (excludes test/dev records) |
-| `POST` | `/api/matches/:id/chat` | `fan` or `admin` | Submit `{ text }` (AI-moderated, rate-limited) |
-| `GET` | `/api/matches/:id/chat?limit=50&before=` | Optional JWT | Paginated accepted chat messages |
-| `POST` | `/api/matches/:id/ask` | Public | Grounded Q&A `{ question }` |
-| `POST` | `/api/matches/:id/simulate` | `admin` only | Trigger one delivery on singleton simulator |
-| `GET` | `/api/matches/:id/admin/status` | `admin` only | Real simulator & match status for Admin Dashboard |
-| `WS` | `/ws?matchId=demo&since=0` | Public | Live events + ordered replay (`ball`, `commentary_update`, `innings_summary`, `prediction_window`, `prediction_result`, `leaderboard_update`, `chat`) |
+> **Security Policy:** Personal credentials, infrastructure secrets, and production admin passwords are **never committed** to this public GitHub repository.
+
+| Role | How Reviewers Access | Credentials in Repo? |
+|---|---|---|
+| **`fan`** | Register a fresh reviewer account at https://krikbuzz-live-gray.vercel.app/register (public signup always enforces `role: "fan"`). | No pre-seeded password committed; provide a dedicated throwaway account privately via the submission form if required. |
+| **`admin`** | Dedicated account created exclusively via `npm run provision-admin` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` env vars). | **No — intentionally withheld from public Git.** Share a dedicated, isolated reviewer admin login **privately** inside the hiring submission form. |
+
+### Security Implications of Publishing an Admin Login in a Public Repo
+
+Publishing working `admin` credentials in a public GitHub repository introduces real operational and security risks:
+1. **Unauthorized Privileged Actions:** Any visitor or automated scanner can call `POST /api/matches/:id/simulate` and `GET /api/matches/:id/admin/status`.
+2. **State Corruption & Quota Exhaustion:** Attackers could trigger rapid manual deliveries, advance match cycles unexpectedly, increase MongoDB Atlas write volume, and drain the daily `100 req/day` Groq AI quota (indirectly breaking live chat moderation because moderation fails closed with HTTP `503`).
+3. **Diagnostic Exposure:** Admin status endpoints expose internal simulator and AI configuration state that should not be trivially scraped.
+4. **Credential Reuse Risk:** Even throwaway passwords encourage risky copy-paste habits; never reuse personal or infrastructure passwords.
+5. **Recommended Mitigation:** Keep admin passwords strictly out of Git, share **dedicated, least-privilege reviewer credentials** privately through the submission form, monitor `/api/health/details`, and **rotate or delete** the reviewer admin account after evaluation completes.
 
 ---
 
-## WebSocket Reconnection Strategy
+## API Endpoints, WebSocket Events & AI Tools
 
-1. Client loads initial snapshot via REST and tracks the highest verified ball sequence (`lastSeqRef`) plus a `Set` of seen sequences (`seenSeqsRef`).
-2. Client connects to `/ws?matchId=demo&since=<lastSeq>`.
-3. Server immediately registers the client with `replaying: true` (buffering any concurrent live balls), queries `seq > since`, streams missed deliveries in ascending order with TCP backpressure yielding when `bufferedAmount > 512 KB`, synchronously drains buffered live balls without any `await`, flips `replaying: false`, and emits `replay_complete`.
-4. On disconnect, client retries with exponential backoff (1s → 15s + jitter) and automatically recovers missed balls, innings summaries, predictions, and chat.
+> **Assignment Comparison Note:** Because the original external assignment specification document is **not stored in this repository**, exact 1-to-1 string parity against the prompt's required endpoint/event/tool names is **NOT VERIFIED** inside this audit. Below is the **exact, verified contract implemented in source code** (`backend/src/routes/*.js`, `backend/src/websocket/wsServer.js`, `backend/src/services/askService.js`).
+
+### REST API Endpoints (Verified from `backend/src/routes/*.js`)
+
+| Method | Endpoint | Auth / Role | Request / Query | Response Summary |
+|---|---|---|---|---|
+| `GET` | `/api/health` | Public | — | `{"status":"ok"}` |
+| `GET` | `/api/health/details` | Public | — | DB status, env, AI provider health/quota, commentary queue metrics, uptime |
+| `POST` | `/api/auth/signup` | Public (`15/60s` IP limit) | `{ email, password, name }` | `201 { token, user }` (`role` always `"fan"`) |
+| `POST` | `/api/auth/login` | Public (`15/60s` IP limit) | `{ email, password }` | `200 { token, user }` |
+| `GET` | `/api/auth/me` | Bearer JWT | — | `200 { user }` |
+| `GET` | `/api/matches` | Public | — | `200 { matches: [...] }` |
+| `GET` | `/api/matches/:id` | Public | — | `200 { match: {...} }` |
+| `GET` | `/api/matches/:id/balls` | Public | `?since=0` | `200 { balls: [...] }` ascending where `seq > since` |
+| `GET` | `/api/matches/:id/innings-summaries` | Public | — | `200 { matchId, summaries: [...] }` |
+| `POST` | `/api/matches/:id/predictions` | `fan` JWT only | `{ innings, over, bucket }` | `201 { success, prediction, window }` |
+| `GET` | `/api/matches/:id/predictions/window` | Optional JWT | — | Active/upcoming prediction window |
+| `GET` | `/api/matches/:id/predictions/history` | Bearer JWT | — | Authenticated user's prediction history |
+| `GET` | `/api/matches/:id/leaderboard` | Public | — | `200 { matchId, leaderboard: [...] }` |
+| `POST` | `/api/matches/:id/chat` | `fan` or `admin` JWT | `{ text }` (`1..300` chars) | `201` accepted, `422` abusive, `429` rate-limited, `503` AI unavailable |
+| `GET` | `/api/matches/:id/chat` | Optional JWT | `?limit=50&before=<ISO>` | `200 { matchId, messages: [...] }` (accepted only) |
+| `POST` | `/api/matches/:id/ask` | Public (`10/60s`) | `{ question }` | Grounded answer computed from MongoDB |
+| `POST` | `/api/matches/:id/simulate` | `admin` JWT only | — | Triggers one delivery on singleton simulator |
+| `GET` | `/api/matches/:id/admin/status` | `admin` JWT only | — | Simulator, match, and AI diagnostics |
+
+### WebSocket Protocol & Event Names (Verified from `backend/src/websocket/wsServer.js`)
+
+- **Endpoint:** `wss://krikbuzz-live-w07t.onrender.com/ws?matchId=demo&since=<lastSeq>` (local: `ws://localhost:5000/ws?matchId=demo&since=0`)
+- **Inbound client frame:** `{"type":"ping"}` → server responds `{"type":"pong","ts":<epochMs>}`
+- **Heartbeat:** Server sends WS control ping every `30s`; client hook sends JSON ping every `25s`. Slow consumers over `1 MB` `bufferedAmount` are terminated.
+- **Close codes:** `1000` (normal), `1001` (going away), `1008` (invalid params / unknown match), `1013` (DB / replay unavailable).
+- **Emitted server event names (`msg.type`):**
+  - `connected` — subscription ack `{ matchId, since, timestamp }`
+  - `ball` — flattened delivery payload `{ type: "ball", seq, matchId, ..., replay, emittedAt, match? }`
+  - `replay_complete` — `{ matchId, replayedCount, lastSeq }` after synchronous zero-gap drain
+  - `commentary_update` — async commentary update tied to original `seq`
+  - `innings_summary` — persisted 3-highlight summary for a completed innings
+  - `prediction_window` — updated open/locked prediction window
+  - `prediction_result` — scored predictions for an over
+  - `leaderboard_update` — updated ranked leaderboard rows
+  - `chat` — accepted, moderated fan chat message
+  - `error` — validation/DB error prior to close
+
+### AI Features, Services & Intent Whitelist (Verified from `backend/src/services/*.js`)
+
+- **Runtime AI features (daily budget keys):** `moderation` (`high`, reserve `55`), `ask` (`high`, limit `20`), `summary` (`normal`, limit `10`), `commentary` (`low`, limit `15`).
+- **Ask the Match `SUPPORTED_INTENTS` (`askService.js`):** `current_score`, `top_scorer`, `player_stats`, `runs_and_wickets`, `run_rate`, `overs_completed`, `boundaries`, `recent_deliveries`, `target_and_rrr`, `unsupported`.
+- *(Note: The app does not use OpenAI/MCP function-calling tool registries; all stats are computed deterministically in Node.js against MongoDB.)*
 
 ---
 
-## Prediction Scoring Algorithm
+## AI Integration Status (Groq & Gemini)
 
-- **Buckets (total runs in the over, including wides & no-balls):** `0-5`, `6-10`, `11+`
-- **Scoring:** Exact bucket match = **10 pts**; Adjacent bucket = **3 pts**; Non-adjacent = **0 pts**
-- **Locking:** Before ball 1 of an over, that over is open. As soon as ball 1 (legal, wide, or no-ball) commits, it locks and the upcoming over opens. Scoring runs atomically once per prediction (`status: "pending" → "scored"`).
+Verified directly against source code, local environment variable presence (without reading values), and live production `GET /api/health/details` (`2026-12-25T04:46:00.051Z`):
 
----
+| Provider | Source Integration | Local `.env` Key Check | Production Status (Render) | Verified Capabilities |
+|---|---|---|---|---|
+| **Groq** | `groqClient.js` (OpenAI-compatible HTTP, `qwen/qwen3.8-27b`) | `GROQ_API_KEY`: SET, `GROQ_MODEL`: SET, `GROQ_BASE_URL`: SET | **Active & Healthy** (`configured: true`, `limitRequests: 100/day`, `remainingRequests: 99`, `limitTokens: 8000`, `remainingTokens: 7283`, `1/1` success, `lastLatencyMs: 4091ms`) | Live batched commentary (`aiBatches: 1, aiLines: 6`), Ask the Match intent classification (confirmed live in browser: `Groq Classifier`), innings summary, fail-closed moderation |
+| **Google Gemini** | `geminiClient.js` (`@google/genai` SDK) + `scripts/verifyGemini.js` | `GEMINI_API_KEY`: SET, `GEMINI_MODEL`: **EMPTY** | **Unconfigured** (`configured: false`, `health: "unconfigured"`) | Code implemented with payload mapping, daily budgets, circuit breaker, key redaction, and `gemini -> groq` failover (verified via mocked unit tests in `multiProvider.test.js`); **not active in production** |
+| **Optional Custom Secondary** | `groqClient.js` (`SECONDARY_AI_*` env adapter) | Not set | **Unconfigured** (`configured: false`) | Code implemented & unit-tested; unused in production |
 
-## AI Hallucination Prevention
-
-- **Commentary:** Strict regex & numeric allow-list validator blocks invented shots, bowling speeds, dismissal methods, fielding positions, milestones (`duck`, `fifty`, `century`), wrong `first ball` references, uninvolved players, unverified numbers, and lead/trail phrases (e.g., `"lead by"`, `"lead India by"`). Failed checks emit deterministic templates explicitly tagged `commentarySource: "fallback"`.
-- **Ask the Match:** LLM classifies intent only (with rule fallback); all numerical answers are computed strictly from MongoDB documents.
-- **Innings Summary:** Backend calculates all stats from persisted `Ball` documents and validates every number in the 3 highlights before saving.
-- **Quota Scheduler:** `GroqClient` prioritizes `high` (moderation / Ask) > `normal` (innings summary) > `low` (commentary), honors `Retry-After`, defers low-priority commentary under low quota, and batches up to 3 deliveries per commentary request.
+See [AI_USAGE_LOG.md](AI_USAGE_LOG.md) for full details on grounding validators, prompt-injection defense, fallback behavior, and rate-limit budgets.
 
 ---
 
-## Running Tests & Build
+## Prediction Rules & Scoring
+
+- **Over Indexing:** 0-indexed matching `Ball.over` (`over: 0` = 1st over, `over: 19` = 20th over).
+- **Buckets (total over runs including wides & no-balls):** `0-5`, `6-10`, `11+`.
+- **Scoring:** Exact bucket = **10 pts** · Adjacent bucket = **3 pts** · Non-adjacent miss = **0 pts**.
+- **Opening & Locking:** An over is `OPEN` before its first delivery (including extras). As soon as ball 1 commits, it `LOCKS` and the upcoming over opens. After ball 1 of over 19, predictions lock for the rest of the innings.
+- **Incomplete Overs:** Early innings end (10 wickets or target chased) scores pending predictions using actual runs recorded.
+- **Leaderboard Ranking:** Aggregates scored non-test predictions ordered by `totalPoints DESC`, `correctPredictions DESC`, `totalPredictions ASC`, `userName ASC` (competition ranking `1, 1, 3`).
+
+---
+
+## Testing, Build & Production 50-Client Benchmark
+
+### Commands
 
 ```bash
-# Backend unit, integration, RBAC & 50-client WebSocket load test
-cd backend && npm test
+# Backend unit, integration, RBAC, transaction retry, AI failover & local 50-client WS load test
+cd backend
+npm test
 
 # Frontend production build
-cd frontend && npm run build
+cd frontend
+npm run build
 ```
 
-Latest verified run:
-- **Backend:** `65 / 65` passed (`14` suites, `0` failed)
-- **50-Client WS Load Test:** `50 clients × 5 balls (250 deliveries)` → `min=4ms`, `avg=14.72ms`, `p95=24ms`, `max=26ms`, zero duplicates
-- **Frontend Build:** `vite build` succeeded in `423ms`
+### Local Test & Build Results (Verified 2026-12-25)
+
+- **Backend Test Suite (`npm test`):** `88 / 88` passed across `17` suites (`0` failed, `0` cancelled, `0` skipped, `6.55s`).
+- **Local 50-Client WebSocket Test (inside `websocket.test.js`):** `50 clients × 5 balls (250 deliveries)` → `min=6ms`, `avg=20.97ms`, `p95=34ms`, `max=37ms`, `0` duplicates.
+- **Frontend Production Build (`vite v8.4.5`):** `130` modules transformed, built in `630ms`:
+  - `dist/index.html`: `2.04 kB │ gzip: 0.86 kB`
+  - `dist/assets/index-B3FGJsJO.css`: `58.05 kB │ gzip: 10.76 kB`
+  - `dist/assets/index-CJas2Gow.js`: `462.04 kB │ gzip: 134.74 kB`
+
+### Production 50-Client WebSocket Benchmark (Separate from Local Tests)
+
+Executed on **`2026-12-25T04:50:59.514Z`** against live Render WebSocket (`wss://krikbuzz-live-w07t.onrender.com/ws?matchId=demo&since=6915`), after waiting for all `50 / 50` clients to emit `replay_complete` (`10024ms` connect/ready time) and calibrating server/local clock offset with 5 sequential quiet JSON pings (`RTT: 307–310ms`, `median offset (server − local): -2032.5ms`):
+
+| Metric | Calibrated One-Way Latency | Fan-Out Spread (1st → Nth client) |
+|---|---|---|
+| **Expected Deliveries** | `150` (`50 clients × 3 live balls: seq 6916–6918`) | `150` |
+| **Received Deliveries** | `150` | `150` |
+| **Missed Events** | `0` | `0` |
+| **Duplicate Events** | `0` | `0` |
+| **Out-of-Order Events** | `0` | `0` |
+| **Client Errors** | `0` | `0` |
+| **Minimum Latency** | `117 ms` | `0 ms` |
+| **Average Latency** | `1395.86 ms` | `49.19 ms` |
+| **P95 Latency** | `3938 ms` | `182 ms` |
+| **P99 Latency** | `3973 ms` | `217 ms` |
+| **Maximum Latency** | `4066 ms` | `310 ms` |
+| **Deliveries Exceeding 1 Second (`> 1000 ms`)** | **`50 / 150`** (`33.3%`) | `0 / 150` (`0%`) |
+
+**Per-Ball Breakdown:**
+- `seq 6916`: `50/50` received · spread `0–16ms` · calibrated one-way `117–133ms` (avg `123.7ms`)
+- `seq 6917`: `50/50` received · spread `0–3ms` · calibrated one-way `167–170ms` (avg `168.9ms`)
+- `seq 6918`: `50/50` received · spread `0–310ms` · calibrated one-way `3756–4066ms` (avg `3895.0ms`; server `emittedAt` interval jumped from `3004ms` to `3758ms`, indicating a transient host CPU/GC/network stall on Render free tier rather than broadcast fan-out congestion)
+
+**Production Reconnect Replay Verification:**
+- `since=6913` → replayed `9 / 9` balls (`seq 6914–6922`), strictly increasing, zero gaps, `replay_complete: true`.
+
+*(Historical comparison: an earlier run on `2026-12-24` across `seq 6422–6424` delivered `150/150` with `avg ≈ 198ms`, `p95 ≈ 235ms`, `max ≈ 491ms`, and `0` deliveries exceeding `1s`. Both results are reported transparently to reflect intermittent shared-host latency spikes.)*
 
 ---
 
-## Deployment Instructions
+## Clean-Browser Production Verification
 
-### Backend (Always-On Node Host Supporting WebSockets — e.g. Render / Railway / Fly.io)
-1. Set root directory to `backend`.
-2. Build command: `npm install`. Start command: `npm start`.
-3. Configure all production env vars (`NODE_ENV=production`, `MONGO_URI`, `DB_NAME`, `JWT_SECRET`, `GROQ_API_KEY`, `GROQ_MODEL`, `CLIENT_URL=https://<your-vercel-app>.vercel.app`).
-4. Run **one instance only** so only one simulator loop runs against Atlas (or set `SIMULATOR_ENABLED=false` on extra replicas).
-5. Health check path: `/api/health`.
+Read-only verification completed on **`2026-12-25`** against `https://krikbuzz-live-gray.vercel.app` (no login, signup, form submission, or data modification performed):
 
-### Frontend (Vercel)
-1. Set root directory to `frontend`. `frontend/vercel.json` handles SPA route rewrites and sets `no-cache` on `/sw.js`.
-2. Configure `VITE_API_BASE_URL=https://<your-backend-host>` and `VITE_WS_URL=wss://<your-backend-host>/ws`.
-3. Deploy via Vercel dashboard or CLI.
-
----
-
-## Scalability Considerations
-
-- **Horizontal scaling:** Current architecture uses an in-memory `EventEmitter`, rate limiter, and AI queue on a single instance. For multi-instance scale, introduce Redis Pub/Sub (for WS fan-out) and Redis-backed rate limiting, and isolate the simulator into a dedicated singleton worker.
-- **Historical replay size:** Large matches benefit from limiting default initial REST/WS window or paginating older balls while keeping recent overs instant.
+| Check | Result | Observed Details |
+|---|---|---|
+| Home page load (`/`), branding, disclaimers | PASS | HTTP `200`, title `"Krikbuzz Live — Real-Time AI Cricket Platform"`, multiple simulated demo disclaimers, live preview (`Australia 19/1, 2.0 ov, #6872`) and System Health (`Online`, `KrikbuzzLiveDB`, `production`) |
+| Live Match dashboard (`/matches/demo`) & sticky scoreboard | PASS | Score, batters, CRR/RRR, target, opponent summary, cycle ID, and recent deliveries rendered cleanly |
+| Initial connection & real-time updates | PASS (transient fallback observed) | Initial entry briefly showed `Cached (Offline)` and Quick Prediction displayed `"timeout of 10000ms exceeded"` before recovering to `Connected`. Over a `6.5s` window, live score updated automatically (`Australia 55/3 (7.1)` → `58/3 (8.1)` and onward to `143/6 (17.3)`) |
+| Collapsible left sidebar & 6 sections | PASS | Desktop `200px ↔ 64px` collapse/expand worked; `Live Match`, `Full Scorecard`, `Over Predictions`, `Leaderboard` (`3` players), `Prediction History`, and `AI Innings Summary` (`Innings 1 — India 178/6`) all switched cleanly |
+| Right-side Live Fan Chat panel | PASS | Opened cleanly, showed `Live` status, `6` existing fan messages, rate-limit notice, and sign-in prompt |
+| Floating `Ask AI` drawer | PASS | Question `"What is the current score?"` returned grounded MongoDB answer labeled `Intent: current_score \| Groq Classifier` |
+| Global Day/Night theme toggle & persistence | PASS | Light ↔ Dark toggled `data-theme`, `.dark` class, and `theme-color` meta; Dark preference persisted across full `page.reload()` |
+| Console errors & same-origin network | PASS | `0` JS runtime console errors; `14/14` tracked same-origin requests returned HTTP `200` (cross-origin API requests are not exposed by the browser inspector helper) |
+| Mobile responsive layout (`390x844`) | PASS | 6-item bottom navigation bar rendered at bottom with zero page-level horizontal overflow |
+| Auth SPA routes (`/login`, `/register`) | PASS | Both returned HTTP `200` and rendered cleanly |
+| PWA manifest & service worker | PASS | `<link rel="manifest" href="/manifest.webmanifest">` present; `/manifest.webmanifest` and `/sw.js` (`krikbuzz-shell-v2`) both returned HTTP `200` |
 
 ---
 
-## Known Limitations
+## Hosting Limitations & Availability (Through 31 January 2027)
+
+- **Hosting Stack:**
+  - **Frontend (Vercel):** Static SPA CDN (`frontend/vercel.json` handles SPA rewrites and sets `Cache-Control: no-cache, no-store, must-revalidate` on `/sw.js`).
+  - **Backend (Render):** Single Node.js HTTP + WebSocket instance (`build: npm install`, `start: npm start`, health check: `/api/health`). Must run **one instance only** so exactly one simulator loop writes to Atlas.
+  - **Database (MongoDB Atlas):** `KrikbuzzLiveDB` replica set.
+- **No Guaranteed Uptime Claimed:** Free/shared hosting tiers do **not** provide a verified 24/7 SLA. Specifically:
+  - Render free-tier web services may spin down after inactivity (`~30–60s` cold start) and periodically restart (which resets in-memory rate limiters, AI daily budget counters, and commentary cache).
+  - Intermittent CPU/network stalls can cause occasional request timeouts (`10s` client timeout observed briefly on cold entry) or WebSocket spikes above `1s` (observed on `seq 6918`).
+  - Live AI runtime currently relies on Groq's `100 req/day` limit (`GEMINI_MODEL` unconfigured on Render).
+- **Availability Requirement Until 31 January 2027:** Keep the Vercel deployment, Render service, MongoDB Atlas cluster, and active API keys provisioned and unpaused through **31 January 2027** (and consider upgrading Render or avoiding inactivity if reviewers require instant cold-start-free responses).
+
+---
+
+## Final Submission Audit
+
+### Repository Timeline (from `git log`)
+
+- **Repository Creation (Initial Commit):** `2026-12-22 23:00:12 +0530` — `aea1f0f` (`Initial commit - Krikbuzz Live MERN application`)
+- **Commit 2:** `2026-12-23 00:11:11 +0530` — `fd3fc1a` (`Fix production simulator transaction handling`)
+- **Commit 3:** `2026-12-24 21:43:43 +0530` — `f58a6ef` (`Redesign live dashboard and add global day night theme`)
+- **Note:** This documentation update commit is added on top of `f58a6ef`.
+
+### Secret & Credential Audit Results
+
+- **Full Git History Scan (`git log -p --all`):** **CLEAN (`0` hits)** across MongoDB URI credentials, Groq keys (`gsk_*`), Gemini/Google keys (`AIza*`), OpenAI keys (`sk-*`), PEM private keys, JWT tokens, AWS keys, and GitHub tokens.
+- **Tracked Real `.env` Files:** **NONE** (only `.env.example` placeholder files are tracked).
+- **Local Untracked `backend/.env` Hygiene Note:** Contains `JWT_EXPIRES_IN` twice (harmless duplicate key; no values exposed) and `GEMINI_MODEL` is empty.
+- **Credential Rotation Verification:** **NOT VERIFIED** — A clean Git history scan alone does **not** prove that any previously exposed credential (e.g., keys ever pasted into chats, terminals, or screenshots) has been rotated. The repository owner must manually rotate/confirm active credentials in **MongoDB Atlas**, **Groq Console**, **Google AI Studio**, **Render**, and **Vercel** dashboards (including rotating `JWT_SECRET` if ever exposed).
+
+### Known Technical Limitations
 
 - In-app wicket alerts are foreground-only toasts (background Web Push with VAPID/subscriptions is not implemented).
 - JWT is stored in `localStorage` rather than `HttpOnly` cookies (relies on React XSS escaping).
-- No refresh tokens or Redis token blocklist (tokens expire after `24h`, deleted users are rejected immediately via DB lookup).
+- No refresh tokens or Redis token blocklist (tokens expire after `24h`; deleted users are rejected immediately via DB lookup).
+- In-memory rate limiters, `EventEmitter` bus, and AI quota counters require single-instance deployment and reset on restart.
 - Service worker caches Vite-hashed JS/CSS on first online visit rather than precaching at install time.
+- No external real-world cricket feed — simulated demo data only.
+
+---
+
+## Documentation Links
+
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Detailed system architecture diagram, actual Mongoose schemas and indexes, WebSocket replay flow, prediction/moderation/AI pipelines, and engineering trade-offs.
+- **[AI_USAGE_LOG.md](AI_USAGE_LOG.md)** — Honest log of development assistance tools, runtime AI providers, grounding validators, fallback strategies, quota budgets, and observed usage.
